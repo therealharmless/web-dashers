@@ -936,6 +936,19 @@ window.LevelObject = class LevelObject {
     this.ghostTrailEnabled = false;
     this._counterLabels = [];
     this._particleObjects = [];
+    this._randomTriggers = [];
+    this._randomTriggerIdx = 0;
+    this._touchRandomTriggerActivated = new Set();
+    this._offsetTriggers = [];
+    this._offsetTriggerIdx = 0;
+    this._touchOffsetTriggerActivated = new Set();
+    this._activeOffsetTweens = [];
+    this.cameraOffsetX = 0;
+    this.cameraOffsetY = 0;
+    this._endTriggers = [];
+    this._endTriggerIdx = 0;
+    this._touchEndTriggerActivated = new Set();
+    this.endLevelRequested = false;
     this._countTriggers = [];
     this._collisionBlocks = [];
     this._collisionTriggers = [];
@@ -2683,6 +2696,132 @@ window.LevelObject = class LevelObject {
     return textSprite;
   }
 
+  _executeRandomTrigger(trig, colorManager) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    const roll = Math.random() * 100;
+    const chosen = roll < trig.chance ? trig.group1 : trig.group2;
+    if (chosen > 0) this._activateSpawnedGroup(chosen, colorManager);
+  }
+
+  checkRandomTriggers(playerX, colorManager) {
+    while (this._randomTriggerIdx < this._randomTriggers.length) {
+      const trig = this._randomTriggers[this._randomTriggerIdx];
+      if (trig.x > playerX) break;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._executeRandomTrigger(trig, colorManager);
+      this._randomTriggerIdx++;
+    }
+  }
+
+  checkTouchRandomTriggers(playerX, playerY, colorManager) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchRandomTriggerActivated ||= new Set();
+    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
+    const halfHitbox = 30 + playerHalfSize;
+    for (const trig of this._nearTrigs(this._randomTriggers, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},random`;
+      if (this._touchRandomTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchRandomTriggerActivated.add(uid);
+        this._executeRandomTrigger(trig, colorManager);
+      }
+    }
+  }
+
+  _executeOffsetTrigger(trig) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    if (trig.duration <= 0) {
+      this.cameraOffsetX += trig.offsetX || 0;
+      this.cameraOffsetY += trig.offsetY || 0;
+      return;
+    }
+    this._activeOffsetTweens.push({
+      trig,
+      elapsed: 0,
+      startX: this.cameraOffsetX,
+      startY: this.cameraOffsetY
+    });
+  }
+
+  checkOffsetTriggers(playerX) {
+    while (this._offsetTriggerIdx < this._offsetTriggers.length) {
+      const trig = this._offsetTriggers[this._offsetTriggerIdx];
+      if (trig.x > playerX) break;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._executeOffsetTrigger(trig);
+      this._offsetTriggerIdx++;
+    }
+  }
+
+  checkTouchOffsetTriggers(playerX, playerY) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchOffsetTriggerActivated ||= new Set();
+    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
+    const halfHitbox = 30 + playerHalfSize;
+    for (const trig of this._nearTrigs(this._offsetTriggers, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},offset`;
+      if (this._touchOffsetTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchOffsetTriggerActivated.add(uid);
+        this._executeOffsetTrigger(trig);
+      }
+    }
+  }
+
+  stepOffsetTriggers(dt) {
+    if (!this._activeOffsetTweens.length) return;
+    const step = Math.max(0, Number(dt) || 0);
+    for (let i = this._activeOffsetTweens.length - 1; i >= 0; i--) {
+      const tween = this._activeOffsetTweens[i];
+      if (!tween || !tween.trig) {
+        this._activeOffsetTweens.splice(i, 1);
+        continue;
+      }
+      tween.elapsed += step;
+      const duration = Math.max(0.0001, tween.trig.duration || 0.0001);
+      const progress = Math.min(1, tween.elapsed / duration);
+      const sample = typeof Easing !== "undefined" && Easing.sample
+        ? Easing.sample(tween.trig.easingType, tween.trig.easingRate, progress)
+        : progress;
+      this.cameraOffsetX = tween.startX + (tween.trig.offsetX || 0) * sample;
+      this.cameraOffsetY = tween.startY + (tween.trig.offsetY || 0) * sample;
+      if (progress >= 1) this._activeOffsetTweens.splice(i, 1);
+    }
+  }
+
+  _executeEndTrigger(trig) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    this.endLevelRequested = true;
+  }
+
+  checkEndTriggers(playerX) {
+    while (this._endTriggerIdx < this._endTriggers.length) {
+      const trig = this._endTriggers[this._endTriggerIdx];
+      if (trig.x > playerX) break;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._executeEndTrigger(trig);
+      this._endTriggerIdx++;
+    }
+  }
+
+  checkTouchEndTriggers(playerX, playerY) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchEndTriggerActivated ||= new Set();
+    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
+    const halfHitbox = 30 + playerHalfSize;
+    for (const trig of this._nearTrigs(this._endTriggers, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},end`;
+      if (this._touchEndTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchEndTriggerActivated.add(uid);
+        this._executeEndTrigger(trig);
+      }
+    }
+  }
+
   _spawnParticleObject(levelObj, objectDef, linkedObjectId) {
     const scene = this._scene;
     if (!scene || (window.isEditor && !scene._editorPlaytestActive)) return null;
@@ -3341,6 +3480,46 @@ window.LevelObject = class LevelObject {
 
     if (levelObj.id === 1615) {
       this._spawnCounterLabel(levelObj, objectDef, linkedObjectId);
+    }
+
+    if (levelObj.id === 1912) {
+      const _raw = levelObj._raw;
+      const chanceRaw = parseFloat(_raw?.[10] ?? _raw?.["10"] ?? 50);
+      this._randomTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
+        group1: parseInt(_raw?.[51] ?? _raw?.["51"] ?? 0, 10) || 0,
+        group2: parseInt(_raw?.[71] ?? _raw?.["71"] ?? 0, 10) || 0,
+        chance: Math.max(0, Math.min(100, Number.isFinite(chanceRaw) ? chanceRaw : 50))
+      });
+    }
+
+    if (levelObj.id === 1916) {
+      const _raw = levelObj._raw;
+      const duration = Math.max(0, parseFloat(_raw?.[10] ?? _raw?.["10"] ?? 0) || 0);
+      this._offsetTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
+        offsetX: (parseFloat(_raw?.[28] ?? _raw?.["28"] ?? 0) || 0) * 2,
+        offsetY: (parseFloat(_raw?.[29] ?? _raw?.["29"] ?? 0) || 0) * 2,
+        duration,
+        easingType: parseInt(_raw?.[30] ?? _raw?.["30"] ?? 0, 10) || 0,
+        easingRate: parseFloat(_raw?.[85] ?? _raw?.["85"] ?? 2) || 2
+      });
+    }
+
+    if (levelObj.id === 1931) {
+      const _raw = levelObj._raw;
+      this._endTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1"
+      });
     }
 
     if ([31, 34].includes(levelObj.id)) {
@@ -4470,6 +4649,9 @@ window.LevelObject = class LevelObject {
     this._instantCountTriggers.sort((a, b) => a.x - b.x);
     this._bgEffectTriggers.sort((a, b) => a.x - b.x);
     this._ghostTrailTriggers.sort((a, b) => a.x - b.x);
+    this._randomTriggers.sort((a, b) => a.x - b.x);
+    this._offsetTriggers.sort((a, b) => a.x - b.x);
+    this._endTriggers.sort((a, b) => a.x - b.x);
     this._pulseTriggers.sort((a, b) => a.x - b.x);
     this._collisionTriggers.sort((a, b) => a.x - b.x);
     this._buildTouchColorTriggers();
@@ -5967,6 +6149,9 @@ window.LevelObject = class LevelObject {
     for (const trig of spawnMatches(this._countTriggers)) this._armCountTrigger(trig, colorManager);
     for (const trig of spawnMatches(this._instantCountTriggers)) this._executeInstantCountTrigger(trig, colorManager);
     for (const trig of spawnMatches(this._collisionTriggers)) this._armCollisionTrigger(trig);
+    for (const trig of spawnMatches(this._randomTriggers || [])) this._executeRandomTrigger(trig, colorManager);
+    for (const trig of spawnMatches(this._offsetTriggers || [])) this._executeOffsetTrigger(trig);
+    for (const trig of spawnMatches(this._endTriggers || [])) this._executeEndTrigger(trig);
   }
 
   checkTouchSpawnTriggers(playerX, playerY) {
@@ -6906,6 +7091,16 @@ window.LevelObject = class LevelObject {
     this._ghostTrailTriggerIdx = 0;
     this._touchGhostTrailTriggerActivated = new Set();
     this.ghostTrailEnabled = false;
+    this._randomTriggerIdx = 0;
+    this._touchRandomTriggerActivated = new Set();
+    this._offsetTriggerIdx = 0;
+    this._touchOffsetTriggerActivated = new Set();
+    this._activeOffsetTweens = [];
+    this.cameraOffsetX = 0;
+    this.cameraOffsetY = 0;
+    this._endTriggerIdx = 0;
+    this._touchEndTriggerActivated = new Set();
+    this.endLevelRequested = false;
     this._updateCounterLabels();
   }
 

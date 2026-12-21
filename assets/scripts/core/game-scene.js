@@ -3130,6 +3130,22 @@ class GameScene extends UIScene {
         this._level.checkTimeWarpTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
         this._level.checkBgEffectTriggers?.(playerX);
         this._level.checkGhostTrailTriggers?.(playerX);
+        this._level.checkRandomTriggers?.(playerX, this._colorManager);
+        this._level.checkOffsetTriggers?.(playerX);
+        this._level.checkEndTriggers?.(playerX);
+        if (this._level.checkTouchRandomTriggers) {
+          this._level.checkTouchRandomTriggers(playerX, this._state.y, this._colorManager);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchRandomTriggers(playerX, this._state2.y, this._colorManager);
+        }
+        if (this._level.checkTouchOffsetTriggers) {
+          this._level.checkTouchOffsetTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchOffsetTriggers(playerX, this._state2.y);
+        }
+        if (this._level.checkTouchEndTriggers) {
+          this._level.checkTouchEndTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchEndTriggers(playerX, this._state2.y);
+        }
+        this._level.stepOffsetTriggers?.(subStepDelta / 60);
         if (this._level.checkTouchBgEffectTriggers) {
           this._level.checkTouchBgEffectTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) this._level.checkTouchBgEffectTriggers(playerX, this._state2.y);
@@ -3139,6 +3155,7 @@ class GameScene extends UIScene {
           if (this._isDual && !this._state2.isDead) this._level.checkTouchGhostTrailTriggers(playerX, this._state2.y);
         }
         this._updateGhostTrail();
+        if (this._level.endLevelRequested) this._finishLevelFromEndTrigger();
         this._level.applyShakeToOffsets?.(this.time.now);
       }
     }
@@ -3181,10 +3198,16 @@ class GameScene extends UIScene {
       this._cameraX = tween.fromX + (tween.toX - tween.fromX) * tween.p;
       this._cameraY = tween.fromY + (tween.toY - tween.fromY) * tween.p;
     }
-    this._cameraXRef._v = this._cameraX;
     if (!this._endCameraOverride) {
       this._updateCameraY(quantizedDelta);
+      const camOffsetX = this._level.cameraOffsetX || 0;
+      const camOffsetY = this._level.cameraOffsetY || 0;
+      if (camOffsetX || camOffsetY) {
+        this._cameraX += camOffsetX;
+        this._cameraY += camOffsetY;
+      }
     }
+    this._cameraXRef._v = this._cameraX;
     this._level.additiveContainer.x = -this._cameraX + (this._level.shakeOffsetX || 0);
     this._level.additiveContainer.y = this._cameraY + (this._level.shakeOffsetY || 0);
     this._level.container.x = -this._cameraX + (this._level.shakeOffsetX || 0);
@@ -3772,7 +3795,13 @@ _applyMirrorEffect() {
     }
     this._player.playEndAnimation(this._level.endXPos, () => this._levelComplete(), this._endPortalGameY);
   }
-  _levelComplete() {
+  _finishLevelFromEndTrigger() {
+    if (this._levelWon || this._state?.isDead) return;
+    this._levelWon = true;
+    this._endPortalGameY = Number.isFinite(Number(this._state?.y)) ? Number(this._state.y) : 240;
+    this._levelComplete(this._playerWorldX);
+  }
+  _levelComplete(completeWorldX = null) {
     if (this._audio) this._audio.setPlaybackSpeed(1);
     if (!this._practicedMode.practiceMode) {
       const isNonPersistentCoinLevel = window.isEditor || this._level?._isStoredUserLevel?.();
@@ -3800,7 +3829,7 @@ _applyMirrorEffect() {
       if (this._updatePracticeHUDBar) this._updatePracticeHUDBar();
     }
 
-    const _0x356782 = this._level.endXPos - this._cameraX;
+    const _0x356782 = (completeWorldX !== null && completeWorldX !== undefined ? completeWorldX : this._level.endXPos) - this._cameraX;
     const _0x2d967b = b(this._endPortalGameY) + this._cameraY;
     for (let _0x481f7c = 0; _0x481f7c < 5; _0x481f7c++) {
       this.time.delayedCall(_0x481f7c * 50, () => circleEffect(this, _0x356782, _0x2d967b, 10, screenWidth, 500, false, true, window.mainColor));

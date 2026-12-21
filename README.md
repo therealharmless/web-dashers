@@ -67,6 +67,7 @@
 - **2.1 Triggers** - Added the 2.1 Counter Label, Square Particles, Circle Particles, BG Effect On/Off and Ghost Trail Enable/Disable triggers.
 - **Layer Order** - Fixed objects saved with layer 0 or order 0 using the object default instead. They now show in the right place.
 - **Object Frames** - Fixed the broken frame names for objects 149 and 918, so their parts show again. Cleared glow frame names that point to frames that do not exist.
+- **2.2 Start** - Added the 2.2 Random, Offset and End triggers. Added the 17 editor button icons that were missing from the GJ_GameSheet02 sheet. 2.2 objects and particle objects now show in levels.
 
 ## Existing Features that are Bugged and are Planned on being Improved
 - **Slopes** - Slopes are in game but extremely buggy in most Gamemodes but makes more levels possible than without them.

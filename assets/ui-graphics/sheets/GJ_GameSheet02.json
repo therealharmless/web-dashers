@@ -11699,16 +11699,356 @@
         "w": 120,
         "h": 60
       }
+    },
+    "edit_animsBtn_001.png": {
+      "frame": {
+        "x": 2,
+        "y": 1246,
+        "w": 42,
+        "h": 40
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 42,
+        "h": 40
+      },
+      "sourceSize": {
+        "w": 42,
+        "h": 40
+      }
+    },
+    "edit_bpmLinesBtn_001.png": {
+      "frame": {
+        "x": 46,
+        "y": 1246,
+        "w": 38,
+        "h": 44
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 38,
+        "h": 44
+      },
+      "sourceSize": {
+        "w": 38,
+        "h": 44
+      }
+    },
+    "edit_durationLinesBtn_001.png": {
+      "frame": {
+        "x": 86,
+        "y": 1246,
+        "w": 38,
+        "h": 37
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 38,
+        "h": 37
+      },
+      "sourceSize": {
+        "w": 38,
+        "h": 37
+      }
+    },
+    "edit_eProgressBtn_001.png": {
+      "frame": {
+        "x": 126,
+        "y": 1246,
+        "w": 85,
+        "h": 66
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 85,
+        "h": 66
+      },
+      "sourceSize": {
+        "w": 85,
+        "h": 66
+      }
+    },
+    "edit_effectLinesBtn_001.png": {
+      "frame": {
+        "x": 213,
+        "y": 1246,
+        "w": 48,
+        "h": 43
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 43
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 43
+      }
+    },
+    "edit_gridBtn_001.png": {
+      "frame": {
+        "x": 263,
+        "y": 1246,
+        "w": 34,
+        "h": 44
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 34,
+        "h": 44
+      },
+      "sourceSize": {
+        "w": 34,
+        "h": 44
+      }
+    },
+    "edit_groundBtn_001.png": {
+      "frame": {
+        "x": 299,
+        "y": 1246,
+        "w": 52,
+        "h": 43
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 52,
+        "h": 43
+      },
+      "sourceSize": {
+        "w": 52,
+        "h": 43
+      }
+    },
+    "edit_hitboxesBtn_001.png": {
+      "frame": {
+        "x": 353,
+        "y": 1246,
+        "w": 49,
+        "h": 44
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 49,
+        "h": 44
+      },
+      "sourceSize": {
+        "w": 49,
+        "h": 44
+      }
+    },
+    "edit_ignoreDamageBtn_001.png": {
+      "frame": {
+        "x": 404,
+        "y": 1246,
+        "w": 51,
+        "h": 47
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 51,
+        "h": 47
+      },
+      "sourceSize": {
+        "w": 51,
+        "h": 47
+      }
+    },
+    "edit_keyframeLinesBtn_001.png": {
+      "frame": {
+        "x": 457,
+        "y": 1246,
+        "w": 51,
+        "h": 41
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 51,
+        "h": 41
+      },
+      "sourceSize": {
+        "w": 51,
+        "h": 41
+      }
+    },
+    "edit_objInfoBtn_001.png": {
+      "frame": {
+        "x": 510,
+        "y": 1246,
+        "w": 44,
+        "h": 44
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 44,
+        "h": 44
+      },
+      "sourceSize": {
+        "w": 44,
+        "h": 44
+      }
+    },
+    "edit_particlesBtn_001.png": {
+      "frame": {
+        "x": 556,
+        "y": 1246,
+        "w": 51,
+        "h": 43
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 51,
+        "h": 43
+      },
+      "sourceSize": {
+        "w": 51,
+        "h": 43
+      }
+    },
+    "edit_previewModeBtn_001.png": {
+      "frame": {
+        "x": 609,
+        "y": 1246,
+        "w": 50,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 50,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 50,
+        "h": 48
+      }
+    },
+    "edit_selectFilterBtn_001.png": {
+      "frame": {
+        "x": 661,
+        "y": 1246,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "edit_shadersBtn_001.png": {
+      "frame": {
+        "x": 711,
+        "y": 1246,
+        "w": 51,
+        "h": 44
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 51,
+        "h": 44
+      },
+      "sourceSize": {
+        "w": 51,
+        "h": 44
+      }
+    },
+    "edit_showHiddenBtn_001.png": {
+      "frame": {
+        "x": 764,
+        "y": 1246,
+        "w": 38,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 38,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 38,
+        "h": 48
+      }
+    },
+    "edit_songLinesBtn_001.png": {
+      "frame": {
+        "x": 804,
+        "y": 1246,
+        "w": 38,
+        "h": 44
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 38,
+        "h": 44
+      },
+      "sourceSize": {
+        "w": 38,
+        "h": 44
+      }
     }
   },
   "meta": {
     "app": "https://gdcolon.com/gdsplitter/",
     "version": "1.0",
-    "image": "GJ_GameSheet02-hd.png",
+    "image": "GJ_GameSheet02.png",
     "format": "RGBA8888",
     "size": {
       "w": 1272,
-      "h": 1244
+      "h": 1314
     },
     "scale": 1
   }
