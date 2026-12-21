@@ -33,6 +33,14 @@
   </a>
 </div>
 
+<div align="center">
+  <img
+  width="640"
+  alt="Web Dashers Preview"
+  src="./wd_branding/thumbnail/thumbnail_1024.png"
+  />
+</div>
+
 ---
 
 ## Features currently implemented:
@@ -42,6 +50,13 @@
 - **All Gamemodes** - Currently, every Gamemode has been implemented (including Freemode).
 - **Extra Settings** - You can enable and disable things like Noclip or Show Hitboxes from the settings menu, along with other settings, like the level percentage!
 
+## Recent Fixes
+- **Ground Textures** - Fixed 7 ground texture files that were requested but do not exist. Ground styles 01-07 have no second layer texture, so the loader no longer asks for it. This removes the 404 errors from the browser console on startup.
+- **Cache Update** - Bumped the `loading-screen.js` and `game-scene.js` versions in `index.html`. Players with an older cached copy of the game now get the ground texture fix and the saved settings fix.
+- **Clearer Load Errors** - The loader now prints a console warning when a file fails to load, instead of hiding the error. This makes missing files easier to find.
+- **Safe Saved Settings** - If the saved settings in the browser are broken, the game now uses the default settings instead of failing to start.
+- **Embed Text** - Fixed a small typo in the social media embed description ("a level search").
+
 ## Existing Features that are Bugged and are Planned on being Improved
 - **Slopes** - Slopes are in game but extremely buggy in most Gamemodes but makes more levels possible than without them.
 
@@ -50,13 +65,19 @@
 - **All 2.1 Objects and Triggers Working** - In the current state of Web Dashers, you might notice some objects seem to be bugged, such as coloring being incorrect or objects layered in the wrong order. We are getting close with almost all 2.1 objects and levels working properly.
 - **ALL 2.2 Objects and Triggers Working** - We have the textures imported but they are either too small or too large. This isn't a priority but more of a placeholder as of now. Expect over time to see these features slowly be implemented though
 
+## Running the game locally
+1. Download or clone this repository.
+2. Open a terminal in the project folder.
+3. Run `npm start` (or `npx serve .`).
+4. Open the local address shown in the terminal (usually `http://localhost:3000`).
+
 ## What we hope to see added in the future:
 - **GDPS** - In the future we may move to a GDPS system to become more of our own community but we will also keep Official GD Servers as an option.
 
 ### Come try out the WIP Web Dashers demo at:
 **[web-dashers.github.io](https://web-dashers.github.io/)**
 
-<sub> Last updated: 12/3/2026
+<sub> Last updated: 12/21/2026
 
 ---
 > - <sub>Special thanks to all of the people that help the project by contributing, and Please support us by starring the repo, as it helps us out a ton!!<sub>

@@ -1171,7 +1171,15 @@ class GameScene extends UIScene {
         cullDistance: 3
     };
 
-    const data = { ...defaults, ...(saved ? JSON.parse(saved) : {}) };
+    let savedSettings = {};
+    if (saved) {
+      try {
+        savedSettings = JSON.parse(saved) || {};
+      } catch (e) {
+        console.warn("Ignoring invalid saved settings", e);
+      }
+    }
+    const data = { ...defaults, ...savedSettings };
 
     window.noClip = data.noclip;
     window.showPercentage = data.showPercentage;

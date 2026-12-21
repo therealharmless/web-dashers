@@ -381,7 +381,9 @@ class BootScene extends Phaser.Scene {
       this.load.on("progress", (value) => {
         if (sliderFill) sliderFill.width = value * 380;
       });
-      this.load.on("loaderror", () => {});
+      this.load.on("loaderror", (file) => {
+        console.warn("Failed to load asset:", file && file.src ? file.src : file && file.key);
+      });
       this.load.once("complete", () => {
         if (sliderFill) sliderFill.width = 380;
         this.time.delayedCall(200, () => {
