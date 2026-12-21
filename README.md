@@ -56,6 +56,7 @@
 - **Clearer Load Errors** - The loader now prints a console warning when a file fails to load, instead of hiding the error. This makes missing files easier to find.
 - **Safe Saved Settings** - If the saved settings in the browser are broken, the game now uses the default settings instead of failing to start.
 - **Fullscreen Button** - Fixed an error from the fullscreen button when it was clicked twice quickly. The game now opens fullscreen, or fails without an error when the browser blocks fullscreen.
+- **Speedhack Audio** - The speedhack no longer slows the level complete sound, menu music or menu sound effects. Audio goes back to normal speed when a level ends or when you return to the menu.
 - **Embed Text** - Fixed a small typo in the social media embed description ("a level search").
 
 ## Existing Features that are Bugged and are Planned on being Improved

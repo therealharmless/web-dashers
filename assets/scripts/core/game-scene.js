@@ -567,6 +567,7 @@ class GameScene extends UIScene {
       this._audio = new AudioManager(this);
     }
     this._loadSettings();
+    this._audio.setPlaybackSpeed(1);
     if (window._onlineLevelString && window._onlineLevelId &&
         window.currentlevel[2] === window._onlineLevelId) {
       try {
@@ -999,6 +1000,7 @@ class GameScene extends UIScene {
   }
   _restartToMenuWithFade() {
     if (this._menuExitTransitionActive) return;
+    if (this._audio) this._audio.setPlaybackSpeed(1);
     this._menuExitTransitionActive = true;
     this.game.registry.set("fadeInFromBlack", true);
     let restarted = false;
@@ -2267,13 +2269,10 @@ class GameScene extends UIScene {
       this._pauseBtn.setAlpha(0);
       if (this._pauseBtn.input && this._pauseBtn.input.enabled) this._pauseBtn.disableInteractive();
     }
-    if (this._level && !window.isEditor && this._audio) {
-      const currentSpeed = window.speedHack ? Math.sqrt(window.speedHack) : 1;
-      const music = this._audio._music;
-      try {
-        if (music && music.source && typeof music.setRate === "function" && music.rate !== currentSpeed) music.setRate(currentSpeed);
-        if (this.sound && this.sound.rate !== currentSpeed) this.sound.rate = currentSpeed;
-      } catch (e) {}
+    if (this._audio && !window.isEditor) {
+      const inLevel = !!this._level && !this._menuActive && !this._levelWon && !this._paused;
+      const currentSpeed = inLevel && window.speedHack ? Math.sqrt(window.speedHack) : 1;
+      this._audio.setPlaybackSpeed(currentSpeed);
     }
     if (window.isEditor) {
         if (this._editorPlaytestActive && !this._editorPlaytestPaused) {
@@ -3670,6 +3669,7 @@ _applyMirrorEffect() {
     this._player.playEndAnimation(this._level.endXPos, () => this._levelComplete(), this._endPortalGameY);
   }
   _levelComplete() {
+    if (this._audio) this._audio.setPlaybackSpeed(1);
     if (!this._practicedMode.practiceMode) {
       const isNonPersistentCoinLevel = window.isEditor || this._level?._isStoredUserLevel?.();
       if (isNonPersistentCoinLevel) {

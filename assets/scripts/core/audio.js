@@ -429,6 +429,24 @@ class AudioManager {
   setMusicVolume(newVolume) {
     this.setUserMusicVolume(newVolume / 0.8);
   }
+  setPlaybackSpeed(speed = 1) {
+    const rate = Number.isFinite(speed) && speed > 0 ? speed : 1;
+    try {
+      if (this._music && this._music.source && typeof this._music.setRate === "function" && this._music.rate !== rate) {
+        this._music.setRate(rate);
+      }
+      if (this._onlineSource && this._onlineSource.playbackRate) {
+        const ctx = this._scene?.game?.sound?.context;
+        if (ctx && Math.abs(this._onlineSource.playbackRate.value - rate) > 0.001) {
+          this._onlineSource.playbackRate.setValueAtTime(rate, ctx.currentTime);
+        }
+      }
+      const soundManager = this._scene?.sound;
+      if (soundManager && soundManager.rate !== rate) {
+        soundManager.rate = rate;
+      }
+    } catch (e) {}
+  }
   fadeInMusic(durationMillis = 1000) {
     if (this._music) {
       this._music.stop();
