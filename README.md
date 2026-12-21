@@ -52,9 +52,10 @@
 
 ## Recent Fixes
 - **Ground Textures** - Fixed 7 ground texture files that were requested but do not exist. Ground styles 01-07 have no second layer texture, so the loader no longer asks for it. This removes the 404 errors from the browser console on startup.
-- **Cache Update** - Bumped the `loading-screen.js` and `game-scene.js` versions in `index.html`. Players with an older cached copy of the game now get the ground texture fix and the saved settings fix.
+- **Cache Update** - Bumped the script versions in `index.html`. Players with an older cached copy of the game now get the latest fixes.
 - **Clearer Load Errors** - The loader now prints a console warning when a file fails to load, instead of hiding the error. This makes missing files easier to find.
 - **Safe Saved Settings** - If the saved settings in the browser are broken, the game now uses the default settings instead of failing to start.
+- **Fullscreen Button** - Fixed an error from the fullscreen button when it was clicked twice quickly. The game now opens fullscreen, or fails without an error when the browser blocks fullscreen.
 - **Embed Text** - Fixed a small typo in the social media embed description ("a level search").
 
 ## Existing Features that are Bugged and are Planned on being Improved

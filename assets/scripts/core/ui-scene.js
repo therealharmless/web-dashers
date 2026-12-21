@@ -7845,14 +7845,51 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     return this._makeBouncyButton(trigger, baseScale, callback, condition);
   }
   _toggleFullscreen() {
-    if (this.scale.isFullscreen) {
-      this.scale.stopFullscreen();
-    } else {
-      this.scale.startFullscreen();
+    const scale = this.scale;
+    const fs = scale.fullscreen;
+    if (scale.isFullscreen) {
       try {
-        screen.orientation.lock("landscape").catch(() => {});
-      } catch (_0x22124f) {}
+        if (fs && fs.cancel && document[fs.cancel]) {
+          const result = document[fs.cancel]();
+          if (result && typeof result.catch === "function") result.catch(() => {});
+        }
+        scale.removeFullscreenTarget();
+      } catch (e) {
+        console.warn("Could not leave fullscreen:", e);
+      }
+      return;
     }
+    if (!fs || !fs.available) return;
+    // Phaser moves the canvas into a wrapper div for fullscreen. A second
+    // request before the first one settles throws a HierarchyRequestError.
+    const now = Date.now();
+    if (this._fsRequestPendingUntil && now < this._fsRequestPendingUntil) return;
+    this._fsRequestPendingUntil = now + 1000;
+    try {
+      const existing = scale.fullscreenTarget;
+      if (scale._createdFullscreenTarget && existing && existing.parentNode && existing.contains(scale.game.canvas)) {
+        scale.removeFullscreenTarget();
+      }
+      const target = scale.getFullscreenTarget();
+      const request = target[fs.request];
+      const result = fs.keyboard ? request.call(target, Element.ALLOW_KEYBOARD_INPUT) : request.call(target, { navigationUI: "hide" });
+      if (result && typeof result.catch === "function") {
+        result.catch((e) => {
+          this._fsRequestPendingUntil = 0;
+          console.warn("Fullscreen request failed:", e && e.message ? e.message : e);
+        });
+      }
+    } catch (e) {
+      this._fsRequestPendingUntil = 0;
+      console.warn("Fullscreen request failed:", e && e.message ? e.message : e);
+      try {
+        scale.removeFullscreenTarget();
+      } catch (_) {}
+      return;
+    }
+    try {
+      screen.orientation.lock("landscape").catch(() => {});
+    } catch (_) {}
   }
   _drawScale9(x, y, scaleWidth, scaleHeight, textureKey, borderSize, tint, alpha) {
     const container = this.add.container(x, y);
