@@ -1666,6 +1666,13 @@ class GameScene extends UIScene {
     this._physicsFrame = 0;
     this._pendingMusicOffset = null;
     this._mirrorAnimating = false;
+    if (Array.isArray(this._ghostTrailSprites)) {
+      for (const g of this._ghostTrailSprites) {
+        try { if (g && g.scene === this) g.destroy(); } catch (_) {}
+      }
+    }
+    this._ghostTrailSprites = [];
+    this._lastGhostTrailAt = 0;
   }
   _restartLevel() {
     this._attempts++;
@@ -2241,19 +2248,30 @@ class GameScene extends UIScene {
       const dx = this._lastGhostCamX === undefined ? 0 : camX - this._lastGhostCamX;
       const dy = this._lastGhostCamY === undefined ? 0 : camY - this._lastGhostCamY;
       for (const g of this._ghostTrailSprites) {
-        if (g && g.active) {
+        if (g && g.active && g.scene === this) {
           g.x -= dx;
           g.y += dy;
         }
       }
-      this._ghostTrailSprites = this._ghostTrailSprites.filter(g => g && g.active);
+      this._ghostTrailSprites = this._ghostTrailSprites.filter(g => g && g.active && g.scene === this);
     }
     this._lastGhostCamX = camX;
     this._lastGhostCamY = camY;
     if (!this._level?.ghostTrailEnabled || this._state?.isDead || this._level?.playerHidden) return;
     if (this._paused || this._levelWon) return;
-    const src = this._player?.playerSprite;
-    if (!src || !src.active || !src.visible) return;
+    const p = this._player;
+    const st = this._state || {};
+    const modeSprites = [];
+    if (st.isFlying) modeSprites.push(p?._shipSpriteLayer?.sprite);
+    if (st.isBall) modeSprites.push(p?._ballSpriteLayer?.sprite);
+    if (st.isUfo) modeSprites.push(p?._birdSpriteLayer?.sprite);
+    if (st.isWave) modeSprites.push(p?._waveSpriteLayer?.sprite);
+    if (st.isSwing) modeSprites.push((p?._swingLayers || []).find(layer => layer && layer.kind === "base")?.sprite);
+    if (st.isSpider) modeSprites.push(p?._spiderSpriteLayer?.sprite);
+    if (st.isRobot) modeSprites.push(p?._robotSpriteLayer?.sprite);
+    modeSprites.push(p?.playerSprite);
+    const src = modeSprites.find(spr => spr && spr.active && spr.visible);
+    if (!src) return;
     const now = this.time.now;
     if (this._lastGhostTrailAt && now - this._lastGhostTrailAt < 45) return;
     this._lastGhostTrailAt = now;
@@ -3145,7 +3163,11 @@ class GameScene extends UIScene {
           this._level.checkTouchEndTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) this._level.checkTouchEndTriggers(playerX, this._state2.y);
         }
+        if (!this._state.isDead) {
+          this._level.elapsedTime = (Number(this._level.elapsedTime) || 0) + subStepDelta / 60;
+        }
         this._level.stepOffsetTriggers?.(subStepDelta / 60);
+        this._level._updateCounterLabels?.();
         if (this._level.checkTouchBgEffectTriggers) {
           this._level.checkTouchBgEffectTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) this._level.checkTouchBgEffectTriggers(playerX, this._state2.y);

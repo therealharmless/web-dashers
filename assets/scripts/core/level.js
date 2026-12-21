@@ -935,6 +935,8 @@ window.LevelObject = class LevelObject {
     this._touchGhostTrailTriggerActivated = new Set();
     this.ghostTrailEnabled = false;
     this._counterLabels = [];
+    this.elapsedTime = 0;
+    this._points = 0;
     this._particleObjects = [];
     this._randomTriggers = [];
     this._randomTriggerIdx = 0;
@@ -1627,15 +1629,21 @@ window.LevelObject = class LevelObject {
 
   tryCollectSecretCoin(collider) {
     if (collider?.secretCoinId === undefined || this._secretCoinCompleted.has(String(collider.secretCoinId))) return false;
+    if (this._secretCoinRunCollected.has(String(collider.secretCoinId))) return false;
     if (this._secretCoinRunCollected.size >= SECRET_COIN_MAX_PER_LEVEL) return false;
     this._secretCoinRunCollected.add(String(collider.secretCoinId));
+    this._points = (Number(this._points) || 0) + 1;
+    this._updateCounterLabels();
     return true;
   }
 
   tryCollectUserCoin(collider) {
     if (collider?.userCoinId === undefined || this._userCoinCompleted.has(String(collider.userCoinId))) return false;
+    if (this._userCoinRunCollected.has(String(collider.userCoinId))) return false;
     if (this._userCoinRunCollected.size >= SECRET_COIN_MAX_PER_LEVEL) return false;
     this._userCoinRunCollected.add(String(collider.userCoinId));
+    this._points = (Number(this._points) || 0) + 1;
+    this._updateCounterLabels();
     return true;
   }
 
@@ -2888,9 +2896,10 @@ window.LevelObject = class LevelObject {
     const timeCounter = String(raw[466] ?? raw["466"] ?? "0") === "1";
     const secondsOnly = String(raw[389] ?? raw["389"] ?? "0") === "1";
     const textSize = 36;
+    const originX = align === 1 ? 0 : align === 2 ? 1 : 0.5;
     let label;
     if (scene.cache?.bitmapFont?.has && scene.cache.bitmapFont.has("bigFont")) {
-      label = scene.add.bitmapText(worldX, baseY, "bigFont", "0", textSize).setOrigin(0.5);
+      label = scene.add.bitmapText(worldX, baseY, "bigFont", "0", textSize).setOrigin(originX, 0.5);
     } else {
       label = scene.add.text(worldX, baseY, "0", {
         fontFamily: "Pusab, Arial, sans-serif",
@@ -2898,7 +2907,7 @@ window.LevelObject = class LevelObject {
         color: "#ffffff",
         stroke: "#000000",
         strokeThickness: 6
-      }).setOrigin(0.5);
+      }).setOrigin(originX, 0.5);
     }
     const colorChannel = parseInt(levelObj.color1 || objectDef?.default_base_color_channel || 1, 10) || 0;
     if (colorChannel > 0) {
@@ -2936,17 +2945,20 @@ window.LevelObject = class LevelObject {
 
   _updateCounterLabels() {
     if (!this._counterLabels || !this._counterLabels.length) return;
-    const attempts = Number(this._scene?._attempts) || 1;
+    const attempts = Math.max(1, parseInt(this._scene?._levelAttempts ?? 1, 10) || 1);
+    const elapsed = Math.max(0, Number(this.elapsedTime) || 0);
+    const points = Math.max(0, Math.floor(Number(this._points) || 0));
     for (const entry of this._counterLabels) {
       if (!entry) continue;
       const sprite = entry.sprite;
       if (!sprite || sprite.destroyed) continue;
-      let value = 0;
-      if (entry.special === -3) value = attempts;
-      else if (entry.special === -2) value = 0;
-      else if (entry.special === -1) value = 0;
-      else value = this._itemCounts?.[entry.itemId] || 0;
-      const text = String(value);
+      const formatTime = () => entry.secondsOnly ? String(Math.floor(elapsed)) : elapsed.toFixed(2);
+      let text;
+      if (entry.special === -3) text = String(attempts);
+      else if (entry.special === -2) text = String(points);
+      else if (entry.special === -1) text = formatTime();
+      else if (entry.timeCounter) text = formatTime();
+      else text = String(this._itemCounts?.[entry.itemId] || 0);
       if (text === entry.text) continue;
       entry.text = text;
       if (typeof sprite.setText === "function") sprite.setText(text);
@@ -3499,13 +3511,19 @@ window.LevelObject = class LevelObject {
     if (levelObj.id === 1916) {
       const _raw = levelObj._raw;
       const duration = Math.max(0, parseFloat(_raw?.[10] ?? _raw?.["10"] ?? 0) || 0);
+      const xyOnly = parseInt(_raw?.[101] ?? _raw?.["101"] ?? 0, 10) || 0;
+      let offsetX = (parseFloat(_raw?.[28] ?? _raw?.["28"] ?? 0) || 0) * 2;
+      let offsetY = (parseFloat(_raw?.[29] ?? _raw?.["29"] ?? 0) || 0) * 2;
+      if (xyOnly === 1) offsetY = 0;
+      else if (xyOnly === 2) offsetX = 0;
       this._offsetTriggers.push({
         ...triggerBase,
         x: levelObj.x * 2,
         y: levelObj.y * 2,
         touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
-        offsetX: (parseFloat(_raw?.[28] ?? _raw?.["28"] ?? 0) || 0) * 2,
-        offsetY: (parseFloat(_raw?.[29] ?? _raw?.["29"] ?? 0) || 0) * 2,
+        offsetX,
+        offsetY,
+        xyOnly,
         duration,
         easingType: parseInt(_raw?.[30] ?? _raw?.["30"] ?? 0, 10) || 0,
         easingRate: parseFloat(_raw?.[85] ?? _raw?.["85"] ?? 2) || 2
@@ -7101,6 +7119,8 @@ window.LevelObject = class LevelObject {
     this._endTriggerIdx = 0;
     this._touchEndTriggerActivated = new Set();
     this.endLevelRequested = false;
+    this.elapsedTime = 0;
+    this._points = 0;
     this._updateCounterLabels();
   }
 

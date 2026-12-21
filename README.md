@@ -68,6 +68,9 @@
 - **Layer Order** - Fixed objects saved with layer 0 or order 0 using the object default instead. They now show in the right place.
 - **Object Frames** - Fixed the broken frame names for objects 149 and 918, so their parts show again. Cleared glow frame names that point to frames that do not exist.
 - **2.2 Start** - Added the 2.2 Random, Offset and End triggers. Added the 17 editor button icons that were missing from the GJ_GameSheet02 sheet. 2.2 objects and particle objects now show in levels.
+- **Counter Label** - Counter Labels now show a running level timer (2 decimals) or whole seconds with Seconds Only. Main Time, Points (collected coins) and Attempts now show the right values, and the Attempts label uses the current attempt. Left and Right align now work.
+- **Ghost Trail** - Ghost Trail now makes ghosts in ship, ball, UFO and wave modes, plus robot, spider and swing modes.
+- **Offset Trigger Axis Lock** - The Offset trigger now reads key 101 (`xy_only`), so X-only and Y-only offsets match real 2.2 levels. Checked the Random (51, 71, 10) and Offset (28, 29, 10, 30, 85) trigger keys against real 2.2 level data; they match.
 
 ## Existing Features that are Bugged and are Planned on being Improved
 - **Slopes** - Slopes are in game but extremely buggy in most Gamemodes but makes more levels possible than without them.
