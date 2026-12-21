@@ -64,6 +64,9 @@
 - **Editor Undo and Redo** - Added Ctrl+Z (undo), Ctrl+Y and Ctrl+Shift+Z (redo) for the level editor. Undo and redo cover placed, deleted, moved, rotated, duplicated and pasted objects, plus trigger, group, layer, color and text changes.
 - **Deaths Button** - The deaths button now opens a Death Stats popup with the deaths for the current level and the total for all levels. It no longer calls a missing function. Deaths are now counted for each level.
 - **Back Navigation** - Fixed a bug where exiting a Main Level could open the Play/Edit screen of an old custom level, and where the Back button could repeat screens.
+- **2.1 Triggers** - Added the 2.1 Counter Label, Square Particles, Circle Particles, BG Effect On/Off and Ghost Trail Enable/Disable triggers.
+- **Layer Order** - Fixed objects saved with layer 0 or order 0 using the object default instead. They now show in the right place.
+- **Object Frames** - Fixed the broken frame names for objects 149 and 918, so their parts show again. Cleared glow frame names that point to frames that do not exist.
 
 ## Existing Features that are Bugged and are Planned on being Improved
 - **Slopes** - Slopes are in game but extremely buggy in most Gamemodes but makes more levels possible than without them.

@@ -926,6 +926,16 @@ window.LevelObject = class LevelObject {
     this._pickupTriggers = [];
     this._pickupTriggerIdx = 0;
     this._touchPickupTriggerActivated = new Set();
+    this._bgEffectTriggers = [];
+    this._bgEffectTriggerIdx = 0;
+    this._touchBgEffectTriggerActivated = new Set();
+    this.bgEffectEnabled = true;
+    this._ghostTrailTriggers = [];
+    this._ghostTrailTriggerIdx = 0;
+    this._touchGhostTrailTriggerActivated = new Set();
+    this.ghostTrailEnabled = false;
+    this._counterLabels = [];
+    this._particleObjects = [];
     this._countTriggers = [];
     this._collisionBlocks = [];
     this._collisionTriggers = [];
@@ -2673,6 +2683,199 @@ window.LevelObject = class LevelObject {
     return textSprite;
   }
 
+  _spawnParticleObject(levelObj, objectDef, linkedObjectId) {
+    const scene = this._scene;
+    if (!scene || (window.isEditor && !scene._editorPlaytestActive)) return null;
+    if (window.enableLDM) return null;
+    const worldX = levelObj.x * 2;
+    const baseY = b(levelObj.y * 2);
+    const isSquare = parseInt(levelObj.id ?? 0, 10) === 1586;
+    let textureKey = "GJ_WebSheet";
+    let startScale = 0.42;
+    const config = {
+      speed: { min: 12, max: 42 },
+      angle: { min: 0, max: 360 },
+      lifespan: { min: 750, max: 1500 },
+      scale: { start: startScale, end: 0 },
+      alpha: { start: 0.85, end: 0 },
+      frequency: 85,
+      quantity: 1,
+      blendMode: "ADD",
+      tint: 0xffffff
+    };
+    if (isSquare) {
+      config.frame = "square.png";
+    } else {
+      textureKey = "wd_circle_particle";
+      config.scale = { start: 0.95, end: 0 };
+      if (!scene.textures.exists(textureKey)) {
+        const g = scene.make.graphics({ x: 0, y: 0, add: false });
+        g.fillStyle(0xffffff, 1);
+        g.fillCircle(8, 8, 8);
+        g.generateTexture(textureKey, 16, 16);
+        g.destroy();
+      }
+    }
+    const colorChannel = parseInt(levelObj.color1 || objectDef?.default_base_color_channel || 1011, 10) || 1011;
+    const hexColor = scene._colorManager?.getHex?.(colorChannel);
+    if (typeof hexColor === "number") config.tint = hexColor;
+    const emitter = scene.add.particles(worldX, baseY, textureKey, config);
+    emitter._eeLayer = 1;
+    emitter._eeWorldX = worldX;
+    emitter._eeBaseY = baseY;
+    emitter._eeOrigWorldX = worldX;
+    emitter._eeOrigBaseY = baseY;
+    emitter._eeZDepth = 4;
+    emitter._eeParticleObject = true;
+    emitter.setDepth(4);
+    this._addToSection(emitter);
+    if (Number.isInteger(linkedObjectId)) {
+      if (!this.objectSprites[linkedObjectId]) this.objectSprites[linkedObjectId] = [];
+      this.objectSprites[linkedObjectId].push(emitter);
+    }
+    this._particleObjects.push(emitter);
+    return emitter;
+  }
+
+  _spawnCounterLabel(levelObj, objectDef, linkedObjectId) {
+    const scene = this._scene;
+    if (!scene || (window.isEditor && !scene._editorPlaytestActive)) return null;
+    const raw = levelObj._raw || {};
+    const worldX = levelObj.x * 2;
+    const baseY = b(levelObj.y * 2);
+    const itemId = parseInt(raw[80] ?? raw["80"] ?? 0, 10) || 0;
+    const special = parseInt(raw[390] ?? raw["390"] ?? 0, 10) || 0;
+    const align = parseInt(raw[391] ?? raw["391"] ?? 0, 10) || 0;
+    const timeCounter = String(raw[466] ?? raw["466"] ?? "0") === "1";
+    const secondsOnly = String(raw[389] ?? raw["389"] ?? "0") === "1";
+    const textSize = 36;
+    let label;
+    if (scene.cache?.bitmapFont?.has && scene.cache.bitmapFont.has("bigFont")) {
+      label = scene.add.bitmapText(worldX, baseY, "bigFont", "0", textSize).setOrigin(0.5);
+    } else {
+      label = scene.add.text(worldX, baseY, "0", {
+        fontFamily: "Pusab, Arial, sans-serif",
+        fontSize: `${textSize}px`,
+        color: "#ffffff",
+        stroke: "#000000",
+        strokeThickness: 6
+      }).setOrigin(0.5);
+    }
+    const colorChannel = parseInt(levelObj.color1 || objectDef?.default_base_color_channel || 1, 10) || 0;
+    if (colorChannel > 0) {
+      label._eeColorChannel = colorChannel;
+      if (!this._colorChannelSprites[colorChannel]) this._colorChannelSprites[colorChannel] = [];
+      this._colorChannelSprites[colorChannel].push(label);
+    }
+    label._eeLayer = 1;
+    label._eeWorldX = worldX;
+    label._eeBaseY = baseY;
+    label._eeOrigWorldX = worldX;
+    label._eeOrigBaseY = baseY;
+    label._eeZDepth = 0;
+    label._eeOrigAlpha = 1;
+    label._eeObjectId = linkedObjectId;
+    label._eeCounterLabel = true;
+    this._addToSection(label);
+    if (Number.isInteger(linkedObjectId)) {
+      if (!this.objectSprites[linkedObjectId]) this.objectSprites[linkedObjectId] = [];
+      this.objectSprites[linkedObjectId].push(label);
+    }
+    this._counterLabels.push({
+      uid: linkedObjectId,
+      itemId,
+      special,
+      align,
+      timeCounter,
+      secondsOnly,
+      text: "",
+      sprite: label
+    });
+    this._updateCounterLabels();
+    return label;
+  }
+
+  _updateCounterLabels() {
+    if (!this._counterLabels || !this._counterLabels.length) return;
+    const attempts = Number(this._scene?._attempts) || 1;
+    for (const entry of this._counterLabels) {
+      if (!entry) continue;
+      const sprite = entry.sprite;
+      if (!sprite || sprite.destroyed) continue;
+      let value = 0;
+      if (entry.special === -3) value = attempts;
+      else if (entry.special === -2) value = 0;
+      else if (entry.special === -1) value = 0;
+      else value = this._itemCounts?.[entry.itemId] || 0;
+      const text = String(value);
+      if (text === entry.text) continue;
+      entry.text = text;
+      if (typeof sprite.setText === "function") sprite.setText(text);
+    }
+  }
+
+  _executeBgEffectTrigger(trig) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    this.bgEffectEnabled = !!trig.enable;
+  }
+
+  checkBgEffectTriggers(playerX) {
+    while (this._bgEffectTriggerIdx < this._bgEffectTriggers.length) {
+      const trig = this._bgEffectTriggers[this._bgEffectTriggerIdx];
+      if (trig.x > playerX) break;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._executeBgEffectTrigger(trig);
+      this._bgEffectTriggerIdx++;
+    }
+  }
+
+  checkTouchBgEffectTriggers(playerX, playerY) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchBgEffectTriggerActivated ||= new Set();
+    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
+    const halfHitbox = 30 + playerHalfSize;
+    for (const trig of this._nearTrigs(this._bgEffectTriggers, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},bgEffect`;
+      if (this._touchBgEffectTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchBgEffectTriggerActivated.add(uid);
+        this._executeBgEffectTrigger(trig);
+      }
+    }
+  }
+
+  _executeGhostTrailTrigger(trig) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    this.ghostTrailEnabled = !!trig.enable;
+  }
+
+  checkGhostTrailTriggers(playerX) {
+    while (this._ghostTrailTriggerIdx < this._ghostTrailTriggers.length) {
+      const trig = this._ghostTrailTriggers[this._ghostTrailTriggerIdx];
+      if (trig.x > playerX) break;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._executeGhostTrailTrigger(trig);
+      this._ghostTrailTriggerIdx++;
+    }
+  }
+
+  checkTouchGhostTrailTriggers(playerX, playerY) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchGhostTrailTriggerActivated ||= new Set();
+    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
+    const halfHitbox = 30 + playerHalfSize;
+    for (const trig of this._nearTrigs(this._ghostTrailTriggers, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},ghostTrail`;
+      if (this._touchGhostTrailTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchGhostTrailTriggerActivated.add(uid);
+        this._executeGhostTrailTrigger(trig);
+      }
+    }
+  }
+
   _spawnTeleportExitPortalVisual(scene, enterObj, enterDef, linkedObjectId, registerObjectSprite, registerToGroups, registerColor, objZDepth, col1) {
     if (parseInt(enterObj?.id ?? 0, 10) !== 747) return;
 
@@ -3110,6 +3313,36 @@ window.LevelObject = class LevelObject {
       });
     }
 
+    if (levelObj.id === 1818 || levelObj.id === 1819) {
+      const _raw = levelObj._raw;
+      this._bgEffectTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
+        enable: levelObj.id === 1818
+      });
+    }
+
+    if (levelObj.id === 32 || levelObj.id === 33) {
+      const _raw = levelObj._raw;
+      this._ghostTrailTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
+        enable: levelObj.id === 32
+      });
+    }
+
+    if (levelObj.id === 1586 || levelObj.id === 1700) {
+      this._spawnParticleObject(levelObj, objectDef, linkedObjectId);
+    }
+
+    if (levelObj.id === 1615) {
+      this._spawnCounterLabel(levelObj, objectDef, linkedObjectId);
+    }
+
     if ([31, 34].includes(levelObj.id)) {
       this._startPositions.push({
         x: 2 * levelObj.x,
@@ -3214,10 +3447,14 @@ window.LevelObject = class LevelObject {
       (objectDef.type === portalType || objectDef.type === speedType) &&
       frameName.includes("_front_");
 
-    const zLayer =
-      levelObj.zLayer || (objectDef.default_z_layer !== undefined ? objectDef.default_z_layer : 0);
-    const zOrd =
-      levelObj.zOrder || (objectDef.default_z_order !== undefined ? objectDef.default_z_order : 0);
+    const rawZLayer = levelObj._raw?.[24] ?? levelObj._raw?.["24"];
+    const rawZOrder = levelObj._raw?.[25] ?? levelObj._raw?.["25"];
+    const zLayer = rawZLayer !== undefined && rawZLayer !== ""
+      ? (parseInt(rawZLayer, 10) || 0)
+      : (levelObj.zLayer || (objectDef.default_z_layer !== undefined ? objectDef.default_z_layer : 0));
+    const zOrd = rawZOrder !== undefined && rawZOrder !== ""
+      ? (parseFloat(rawZOrder) || 0)
+      : (levelObj.zOrder || (objectDef.default_z_order !== undefined ? objectDef.default_z_order : 0));
     const depthBase = { "-5": -12, "-3": -9, "-1": -6, 0: 0, 1: 3, 3: 6, 5: 9, 7: 10.5, 9: 12, 11: 13.5 };
     const objZDepth = (depthBase[zLayer] !== undefined ? depthBase[zLayer] : 0) + zOrd * 0.01;
 
@@ -4231,6 +4468,8 @@ window.LevelObject = class LevelObject {
     this._pickupTriggers.sort((a, b) => a.x - b.x);
     this._countTriggers.sort((a, b) => a.x - b.x);
     this._instantCountTriggers.sort((a, b) => a.x - b.x);
+    this._bgEffectTriggers.sort((a, b) => a.x - b.x);
+    this._ghostTrailTriggers.sort((a, b) => a.x - b.x);
     this._pulseTriggers.sort((a, b) => a.x - b.x);
     this._collisionTriggers.sort((a, b) => a.x - b.x);
     this._buildTouchColorTriggers();
@@ -6625,6 +6864,7 @@ window.LevelObject = class LevelObject {
     if (!itemId) return;
     const count = parseInt(trig.count ?? 1, 10);
     this._itemCounts[itemId] = (this._itemCounts[itemId] || 0) + count;
+    this._updateCounterLabels();
     this._checkCountTriggers(itemId, colorManager);
   }
 
@@ -6660,6 +6900,13 @@ window.LevelObject = class LevelObject {
     this._pickupTriggerIdx = 0;
     this._touchPickupTriggerActivated = new Set();
     this._itemCounts = {};
+    this._bgEffectTriggerIdx = 0;
+    this._touchBgEffectTriggerActivated = new Set();
+    this.bgEffectEnabled = true;
+    this._ghostTrailTriggerIdx = 0;
+    this._touchGhostTrailTriggerActivated = new Set();
+    this.ghostTrailEnabled = false;
+    this._updateCounterLabels();
   }
 
   _armCountTrigger(trig, colorManager) {

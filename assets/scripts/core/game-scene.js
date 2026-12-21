@@ -2199,6 +2199,98 @@ class GameScene extends UIScene {
     this._bgMirrorTileHeight = sourceHeight > 0 ? sourceHeight * 2 : 0;
   }
 
+  _ensureBgEffectEmitter() {
+    if (this._bgEffectEmitter && this._bgEffectEmitter.counters && this._bgEffectEmitter.scene) return this._bgEffectEmitter;
+    this._bgEffectEmitter = this.add.particles(0, 0, "GJ_WebSheet", {
+      frame: "square.png",
+      speedX: { min: -16, max: 16 },
+      speedY: { min: -16, max: 16 },
+      scale: { min: 0.16, max: 0.36 },
+      alpha: { start: 0.75, end: 0 },
+      lifespan: { min: 1100, max: 2300 },
+      frequency: 110,
+      quantity: 1,
+      blendMode: "ADD",
+      tint: window.mainColor,
+      emitting: false,
+      emitCallback: (particle) => {
+        particle.x = Math.random() * screenWidth;
+        particle.y = Math.random() * screenHeight;
+      }
+    });
+    this._bgEffectEmitter.setDepth(-8);
+    return this._bgEffectEmitter;
+  }
+  _updateBgEffect() {
+    const emitter = this._ensureBgEffectEmitter();
+    const st = this._state;
+    const inFlightMode = !!(st && (st.isFlying || st.isUfo || st.isWave || st.isBall || st.isSwing));
+    const editorActive = !!window.isEditor && !this._editorPlaytestActive;
+    const enabled = inFlightMode && this._level?.bgEffectEnabled !== false && !st?.isDead && !this._menuActive && !editorActive && !this._levelWon;
+    if (enabled) {
+      if (!emitter.emitting) emitter.start();
+    } else if (emitter.emitting) {
+      emitter.stop();
+    }
+  }
+  _updateGhostTrail() {
+    if (this._menuActive || (window.isEditor && !this._editorPlaytestActive)) return;
+    const camX = this._cameraX ?? 0;
+    const camY = this._cameraY ?? 0;
+    if (this._ghostTrailSprites && this._ghostTrailSprites.length) {
+      const dx = this._lastGhostCamX === undefined ? 0 : camX - this._lastGhostCamX;
+      const dy = this._lastGhostCamY === undefined ? 0 : camY - this._lastGhostCamY;
+      for (const g of this._ghostTrailSprites) {
+        if (g && g.active) {
+          g.x -= dx;
+          g.y += dy;
+        }
+      }
+      this._ghostTrailSprites = this._ghostTrailSprites.filter(g => g && g.active);
+    }
+    this._lastGhostCamX = camX;
+    this._lastGhostCamY = camY;
+    if (!this._level?.ghostTrailEnabled || this._state?.isDead || this._level?.playerHidden) return;
+    if (this._paused || this._levelWon) return;
+    const src = this._player?.playerSprite;
+    if (!src || !src.active || !src.visible) return;
+    const now = this.time.now;
+    if (this._lastGhostTrailAt && now - this._lastGhostTrailAt < 45) return;
+    this._lastGhostTrailAt = now;
+    let ghost = null;
+    try {
+      ghost = this.add.image(src.x, src.y, src.texture.key, src.frame.name);
+    } catch (_) {
+      return;
+    }
+    if (!ghost) return;
+    ghost.setOrigin(src.originX, src.originY);
+    ghost.setPosition(src.x, src.y);
+    ghost.setScale(src.scaleX, src.scaleY);
+    ghost.setRotation(src.rotation);
+    ghost.setFlip(src.flipX, src.flipY);
+    if (!src._customCubeIcon) {
+      ghost.setTint(this._player?._primaryColor ? this._player._primaryColor() : window.mainColor);
+    }
+    ghost.setAlpha(Math.max(0.1, (src.alpha ?? 1) * 0.45));
+    ghost.setDepth((src.depth ?? 0) - 0.5);
+    ghost._eeGhostTrail = true;
+    if (!this._ghostTrailSprites) this._ghostTrailSprites = [];
+    this._ghostTrailSprites.push(ghost);
+    this.tweens.add({
+      targets: ghost,
+      alpha: 0,
+      duration: 320,
+      ease: "Linear",
+      onComplete: () => {
+        if (this._ghostTrailSprites) {
+          const idx = this._ghostTrailSprites.indexOf(ghost);
+          if (idx !== -1) this._ghostTrailSprites.splice(idx, 1);
+        }
+        try { ghost.destroy(); } catch (_) {}
+      }
+    });
+  }
   _updateBackground() {
     const mirrorDeltaX = this._cameraX - this._prevCameraX;
     const mirrorP = this._mirrorProgress();
@@ -2264,6 +2356,7 @@ class GameScene extends UIScene {
   }
   update(_0x54fa47, deltaTime) {
     this._restoreMirrorTransforms();
+    this._updateBgEffect();
     if (this._pauseBtn && window.hidePauseBtn) {
       this._pauseBtn.setAlpha(0);
       if (this._pauseBtn.input && this._pauseBtn.input.enabled) this._pauseBtn.disableInteractive();
@@ -3035,6 +3128,17 @@ class GameScene extends UIScene {
         this._colorManager.step(subStepDelta / 60);
         this._level.checkEnterEffectTriggers(playerX);
         this._level.checkTimeWarpTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
+        this._level.checkBgEffectTriggers?.(playerX);
+        this._level.checkGhostTrailTriggers?.(playerX);
+        if (this._level.checkTouchBgEffectTriggers) {
+          this._level.checkTouchBgEffectTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchBgEffectTriggers(playerX, this._state2.y);
+        }
+        if (this._level.checkTouchGhostTrailTriggers) {
+          this._level.checkTouchGhostTrailTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchGhostTrailTriggers(playerX, this._state2.y);
+        }
+        this._updateGhostTrail();
         this._level.applyShakeToOffsets?.(this.time.now);
       }
     }
