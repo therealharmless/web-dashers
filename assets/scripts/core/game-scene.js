@@ -2604,6 +2604,7 @@ class GameScene extends UIScene {
         }
         this._totalDeaths++;
         localStorage.setItem("gd_totalDeaths", this._totalDeaths);
+        this._bumpLevelStat("Deaths");
       }
       if (!this._newBestShown) {
         this._newBestShown = true;

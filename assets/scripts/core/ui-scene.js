@@ -1810,6 +1810,10 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         window._onlineSongKey = null;
         window._onlineSongOffset = 0;
         window.isEditor = !!isEditor;
+        if (isEditor) {
+          window._editorHistory = null;
+          window._editorHistoryRestoring = false;
+        }
         this.game.registry.set("autoStartGame", true);
         window.currentlevel = [
             "Placeholder",
@@ -4128,6 +4132,11 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       this._levelStatsPopup = null;
       return true;
     }
+    if (this._deathStatsPopup) {
+      this._deathStatsPopup.destroy();
+      this._deathStatsPopup = null;
+      return true;
+    }
     if (this._songViewPopup) {
       this._closeSongViewMenu();
       return true;
@@ -5828,6 +5837,72 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       targets: inner, scale: 1, duration: 660, ease: "Elastic.Out", easeParams: [1, 0.6]
     });
   }
+    openDeathStats(level) {
+      if (this._deathStatsPopup?.scene === this) return;
+      this._deathStatsPopup = null;
+      const centerX = screenWidth / 2, centerY = screenHeight / 2;
+      const panelW = 600, panelH = 420;
+
+      const isCreatedLevel = !!(level && level.createdId);
+      const levelKey = isCreatedLevel ? level.createdId : ((window.currentlevel && window.currentlevel[2]) || "level_1");
+      const levelName = isCreatedLevel ? (level.levelName || "Unnamed") : ((window.currentlevel && window.currentlevel[1]) || "Unnamed");
+      const deaths = this._getLevelStat("Deaths", levelKey);
+      const totalDeaths = parseInt(localStorage.getItem("gd_totalDeaths") || String(this._totalDeaths || 0), 10) || 0;
+
+      this._deathStatsPopup = this.add.container(0, 0).setScrollFactor(0).setDepth(700);
+      const dim = this.add.rectangle(centerX, centerY, screenWidth, screenHeight, 0, 150 / 255).setInteractive();
+      this._deathStatsPopup.add(dim);
+
+      const inner = this.add.container(centerX, centerY).setScale(0);
+      this._deathStatsPopup.add(inner);
+
+      const bgKey = this.textures.exists("square01_001") ? "square01_001" : "GJ_square01";
+      inner.add(this.add.nineslice(0, 0, bgKey, null, panelW, panelH, 53, 53, 53, 53));
+      inner.add(this.add.bitmapText(0, -panelH / 2 + 60, "goldFont", "Death Stats", 48).setOrigin(0.5));
+
+      const rows = [
+        { text: levelName, color: "#ffff00", value: null },
+        { text: "Level Deaths", color: "#ff6060", value: String(deaths) },
+        { text: "All Levels", color: "#5aa0ff", value: String(totalDeaths) }
+      ];
+      const rowStart = -panelH / 2 + 125;
+      const rowGap = 42;
+      rows.forEach((row, i) => {
+        const y = rowStart + i * rowGap;
+        const label = this.add.text(0, y, row.value === null ? row.text : row.text + ":", {
+          fontFamily: "Arial", fontSize: "30px", color: row.color
+        }).setOrigin(0.5);
+        if (row.value === null) {
+          if (label.width > panelW - 100) label.setScale((panelW - 100) / label.width);
+          inner.add(label);
+          return;
+        }
+        const value = this.add.text(0, y, " " + row.value, {
+          fontFamily: "Arial", fontSize: "30px", color: "#ffffff"
+        }).setOrigin(0, 0.5);
+        const total = label.width + value.width;
+        label.setOrigin(0, 0.5).setX(-total / 2);
+        value.setX(-total / 2 + label.width);
+        inner.add([label, value]);
+      });
+
+      const okW = 100, okH = 60;
+      const okBg = this.add.nineslice(0, 0, "GJ_button01", null, okW, okH, 24, 24, 24, 24);
+      const okText = this.add.bitmapText(-3, -4, "goldFont", "OK", 46).setOrigin(0.5);
+      const okBtn = this.add.container(0, panelH / 2 - 55, [okBg, okText]);
+      okBtn.setSize(okW, okH).setInteractive();
+      inner.add(okBtn);
+
+      this._makeBouncyButton(okBtn, 1, () => {
+        this.tweens.killTweensOf(inner);
+        if (this._deathStatsPopup) this._deathStatsPopup.destroy();
+        this._deathStatsPopup = null;
+      });
+
+      this.tweens.add({
+        targets: inner, scale: 1, duration: 660, ease: "Elastic.Out", easeParams: [1, 0.6]
+      });
+    }
   _buildMacroPopup() {
       if (this._macroPopup) return;
       const centerX = screenWidth / 2;

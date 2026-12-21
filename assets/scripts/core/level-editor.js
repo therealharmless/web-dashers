@@ -219,6 +219,13 @@ class LevelEditor {
             } else if (lower === "v") {
                 event.preventDefault();
                 this._pasteEditorClipboard();
+            } else if (lower === "z") {
+                event.preventDefault();
+                if (event.shiftKey) this._redoEditorHistory();
+                else this._undoEditorHistory();
+            } else if (lower === "y") {
+                event.preventDefault();
+                this._redoEditorHistory();
             }
             return;
         }
@@ -238,6 +245,17 @@ class LevelEditor {
     });
 
     this._createEditorGui();
+
+    const historyLevelId = window.currentlevel?.[2] || window._onlineLevelId || null;
+    const existingHistory = window._editorHistory;
+    if (!existingHistory || existingHistory.levelId !== historyLevelId) {
+        window._editorHistory = { levelId: historyLevelId, entries: [], index: -1 };
+    }
+    if (window._editorHistoryRestoring) {
+        window._editorHistoryRestoring = false;
+    } else {
+        this._recordEditorHistory();
+    }
   }
 
   _setEditorTab(tabId) {
@@ -2283,6 +2301,7 @@ class LevelEditor {
         this._selectEditorObjectsByIds([selectedObjectId], this._currentSelectedTintByObjectId?.[selectedObjectId] ?? 0x00ff00);
         this._refreshEditorCollisionCaches();
         this._applyEditorLayerFilter?.();
+        this._recordEditorHistory();
         return;
     }
 
@@ -2346,6 +2365,7 @@ class LevelEditor {
     sortTriggers(this._level?._timeWarpTriggers);
 
     this._refreshEditorCollisionCaches();
+    this._recordEditorHistory();
   }
 
 
@@ -2433,6 +2453,7 @@ class LevelEditor {
     }
 
     this._refreshEditorCollisionCaches();
+    this._recordEditorHistory();
   }
 
 
@@ -2485,6 +2506,7 @@ class LevelEditor {
     }
 
     this._refreshEditorCollisionCaches();
+    this._recordEditorHistory();
   }
 
 
@@ -2790,6 +2812,7 @@ class LevelEditor {
     this._applyEditorLayerFilter?.();
     this._refreshEditorCollisionCaches();
     this._buildObjectGrid();
+    this._recordEditorHistory();
   }
 
 
@@ -2803,53 +2826,8 @@ class LevelEditor {
         const src = this._getEditorSaveObjectForObjectId(selectedObjectId);
         if (!src) continue;
 
-        const clone = JSON.parse(JSON.stringify(src));
-        const cloneObjectId = parseInt(clone.id ?? 0, 10);
-        if (cloneObjectId === 142 && !this._canPlaceSecretCoin(142)) continue;
-        delete clone._eeObjectId;
-
-        window.levelObjects.push(clone);
-        this._level._spawnObject(clone);
-
-        const newObjectId = Number.isInteger(clone._eeObjectId)
-            ? clone._eeObjectId
-            : Math.max(0, (this._level._nextObjectId || 1) - 1);
-        const newestSprites = this._level.objectSprites[newObjectId];
-
-        if (newestSprites && newestSprites.length) {
-            const depthBase = {
-                "-5": -12,
-                "-3": -9,
-                "-1": -6,
-                0: 0,
-                1: 3,
-                3: 6,
-                5: 9,
-                7: 10.5,
-                9: 12,
-                11: 13.5
-            };
-
-            const finalDepth =
-                (depthBase[clone.zLayer] || 0) +
-                (clone.zOrder * 0.01);
-
-            for (const spr of newestSprites) {
-                if (!spr) continue;
-
-                spr.setDepth((spr._eeZDepth || finalDepth) + 10);
-
-                if (spr._eeLayer === 2) {
-                    if (this._level.topContainer && !this._level.topContainer.exists(spr)) {
-                        this._level.topContainer.add(spr);
-                    }
-                } else if (this._level.container && !this._level.container.exists(spr)) {
-                    this._level.container.add(spr);
-                }
-            }
-        }
-
-        newObjectIds.push(newObjectId);
+        const newObjectId = this._spawnClonedEditorSaveObject(src);
+        if (newObjectId >= 0) newObjectIds.push(newObjectId);
     }
 
     if (newObjectIds.length) {
@@ -2861,6 +2839,7 @@ class LevelEditor {
     this._applyEditorLayerFilter?.();
     this._refreshEditorCollisionCaches();
     this._buildObjectGrid();
+    this._recordEditorHistory();
   }
 
 
@@ -2905,6 +2884,7 @@ class LevelEditor {
     this._applyEditorLayerFilter?.();
     this._buildObjectGrid();
     this._updateEditorActionButtons();
+    this._recordEditorHistory();
   }
 
 
@@ -3051,6 +3031,7 @@ class LevelEditor {
     enterSaveObj._raw = enterSaveObj._raw || {};
     enterSaveObj._raw[54] = String(offset);
     enterSaveObj._raw["54"] = String(offset);
+    this._recordEditorHistory();
     return true;
   }
 
@@ -3288,6 +3269,7 @@ class LevelEditor {
     this._refreshEditorLayerSelectorVisual?.();
     this._applyEditorLayerFilter?.();
     this._refreshEditorPlaytestGlowVisibility?.();
+    this._recordEditorHistory();
   }
 
 
@@ -3394,6 +3376,7 @@ class LevelEditor {
     this._refreshEditorCollisionCaches();
     window.editorSelectedObject = -1;
     this._updateEditorActionButtons();
+    this._recordEditorHistory();
   }
 
 
@@ -3447,6 +3430,7 @@ class LevelEditor {
 
     this._editorColorPickerPopup.destroy();
     this._editorColorPickerPopup = null;
+    this._recordEditorHistory();
   }
 
 
@@ -3479,6 +3463,7 @@ class LevelEditor {
         this._editorObjectOptionsPopup.destroy();
         this._editorObjectOptionsPopup = null;
     }
+    this._recordEditorHistory();
   }
 
 
@@ -3651,6 +3636,7 @@ class LevelEditor {
     if (channelId === 1001 && this._level && this._level.setGroundColor) {
         this._level.setGroundColor(hex);
     }
+    this._recordEditorHistory();
   }
 
 
@@ -3658,6 +3644,7 @@ class LevelEditor {
     const map = this._editorSettingsToMap();
     map[key] = String(value);
     this._editorMapToSettings(map);
+    this._recordEditorHistory();
   }
 
 
@@ -3700,6 +3687,7 @@ class LevelEditor {
             this._level.applyGroundTexture();
         }
     }
+    this._recordEditorHistory();
   }
 
 
@@ -5400,6 +5388,7 @@ class LevelEditor {
     saveObj._raw[31] = encodedTextValue;
     saveObj._raw["31"] = encodedTextValue;
     this._refreshSelectedTextObjectVisual(saveObj);
+    this._recordEditorHistory();
   }
 
 
@@ -5461,6 +5450,7 @@ class LevelEditor {
     saveObj._raw[7] = String(normalized.r);
     saveObj._raw[8] = String(normalized.g);
     saveObj._raw[9] = String(normalized.b);
+    this._recordEditorHistory();
   }
 
 
@@ -5481,6 +5471,7 @@ class LevelEditor {
     const normalized = Math.max(1, parseInt(channelId ?? 1, 10) || 1);
     saveObj._raw = saveObj._raw || {};
     saveObj._raw[23] = String(normalized);
+    this._recordEditorHistory();
   }
 
 
@@ -5495,6 +5486,7 @@ class LevelEditor {
     if (key === "kA8") saveObj.dualMode = parseInt(value, 10) || 0;
     if (key === "kA28") saveObj.mirrored = parseInt(value, 10) || 0;
     if (key === "kA11") saveObj.flipGravity = String(value) === "1";
+    this._recordEditorHistory();
   }
 
 
@@ -5628,6 +5620,7 @@ class LevelEditor {
     delete saveObj._raw["33"];
 
     this._syncEditorObjectGroupCaches(saveObj, groups);
+    this._recordEditorHistory();
     return groups;
   }
 
@@ -5680,6 +5673,7 @@ class LevelEditor {
     this._applyEditorLayerMetadataToObject(saveObj);
     this._refreshEditorLayerSelectorVisual?.();
     this._applyEditorLayerFilter();
+    this._recordEditorHistory();
   }
 
 
@@ -5694,6 +5688,7 @@ class LevelEditor {
     this._applyEditorLayerMetadataToObject(saveObj);
     this._refreshEditorLayerSelectorVisual?.();
     this._applyEditorLayerFilter();
+    this._recordEditorHistory();
   }
 
 
@@ -5859,6 +5854,7 @@ class LevelEditor {
       if (spr.setDepth) spr.setDepth(nextDepth);
       else spr.depth = nextDepth;
     }
+    this._recordEditorHistory();
   }
 
 
@@ -5888,6 +5884,7 @@ class LevelEditor {
       if (spr.setDepth) spr.setDepth(nextDepth);
       else spr.depth = nextDepth;
     }
+    this._recordEditorHistory();
   }
 
 
@@ -6421,6 +6418,7 @@ class LevelEditor {
     this._syncEditorToggleOrbColliders(saveObj);
     this._refreshSelectedTriggerTargetLabel();
     this._level?.updateTriggerEditorVisuals?.();
+    this._recordEditorHistory();
   }
 
 
@@ -6462,6 +6460,7 @@ class LevelEditor {
     updateList(this._level?._toggleTriggers);
     this._syncEditorToggleOrbColliders(saveObj);
     this._level?.updateTriggerEditorVisuals?.();
+    this._recordEditorHistory();
   }
 
 
@@ -6489,6 +6488,7 @@ class LevelEditor {
         if (rawKey === "29") trigger.offsetY = offset * 2;
       }
     }
+    this._recordEditorHistory();
   }
 
 
@@ -6513,6 +6513,7 @@ class LevelEditor {
         if (trigger && trigger.uid === linkedId) trigger.duration = duration;
       }
     }
+    this._recordEditorHistory();
   }
 
 
@@ -6537,6 +6538,7 @@ class LevelEditor {
         if (trigger && trigger.uid === linkedId) trigger.delay = delay;
       }
     }
+    this._recordEditorHistory();
   }
 
 
@@ -6561,6 +6563,7 @@ class LevelEditor {
         if (trigger && trigger.uid === linkedId) trigger.randomDelay = randomDelay;
       }
     }
+    this._recordEditorHistory();
   }
 
 
@@ -7510,6 +7513,7 @@ class LevelEditor {
         }
     }
     if (this._level?.updateTriggerEditorVisuals) this._level.updateTriggerEditorVisuals();
+    this._recordEditorHistory();
   }
 
   _isEditorTriggerSpawnTriggered(saveObj) {
@@ -7553,6 +7557,7 @@ class LevelEditor {
     updateList(this._level?._timeWarpTriggers);
 
     if (this._level?.updateTriggerEditorVisuals) this._level.updateTriggerEditorVisuals();
+    this._recordEditorHistory();
   }
 
 
@@ -9108,6 +9113,73 @@ class LevelEditor {
     }
 };
 
+_serializeEditorLevelState() {
+  try {
+    return this._serializeLevel({ objects: window.levelObjects, settings: window.settingslist });
+  } catch (err) {
+    console.warn("Failed to save editor history state", err);
+    return null;
+  }
+}
+
+_recordEditorHistory() {
+  if (!window.isEditor || window._editorHistoryRestoring) return;
+  const levelId = window.currentlevel?.[2] || window._onlineLevelId || null;
+  const state = this._serializeEditorLevelState();
+  if (!state) return;
+  let history = window._editorHistory;
+  if (!history || history.levelId !== levelId) {
+    history = window._editorHistory = { levelId, entries: [], index: -1 };
+  }
+  if (history.entries[history.index] === state) return;
+  const entries = history.entries.slice(0, history.index + 1);
+  entries.push(state);
+  const maxEntries = 64;
+  while (entries.length > maxEntries) entries.shift();
+  history.entries = entries;
+  history.index = entries.length - 1;
+}
+
+_applyEditorHistoryState(state) {
+  if (!state) return;
+  const levelId = window.currentlevel?.[2] || window._onlineLevelId || window._editorHistory?.levelId || null;
+  window._editorHistoryRestoring = true;
+  this._stopEditorPlaytest?.();
+  this._closeEditorLevelSettingsPopup?.();
+  this._closeEditorHorizontalOptionPopup?.();
+  this._closeEditorColorPickerPopup?.();
+  this._closeEditorStartOptionsPopup?.();
+  this._closeEditorObjectOptionsPopup?.();
+  this._closeEditorTriggerChannelPopup?.();
+  this._clearEditorSelection?.();
+  this._editorTextInputFocused = false;
+  window._onlineLevelString = state;
+  window._onlineLevelId = levelId;
+  window.isEditor = true;
+  window.isEditorPause = false;
+  window.isEditorPaused = false;
+  this.game.registry.set("autoStartGame", true);
+  this.scene.restart();
+}
+
+_undoEditorHistory() {
+  const history = window._editorHistory;
+  if (!history || !Array.isArray(history.entries) || history.index <= 0) return;
+  const nextIndex = history.index - 1;
+  const state = history.entries[nextIndex];
+  history.index = nextIndex;
+  this._applyEditorHistoryState(state);
+}
+
+_redoEditorHistory() {
+  const history = window._editorHistory;
+  if (!history || !Array.isArray(history.entries) || history.index >= history.entries.length - 1) return;
+  const nextIndex = history.index + 1;
+  const state = history.entries[nextIndex];
+  history.index = nextIndex;
+  this._applyEditorHistoryState(state);
+}
+
 _serializeLevel(levelData) {
   const settings = levelData.settings || "";
   const objectStrings = (levelData.objects || []).map(this._serializeObject).filter(Boolean);
@@ -9412,6 +9484,11 @@ LevelEditor.methodNames = [
   "_copySelectedEditorObjects",
   "_cutSelectedEditorObjects",
   "_pasteEditorClipboard",
+  "_serializeEditorLevelState",
+  "_recordEditorHistory",
+  "_undoEditorHistory",
+  "_redoEditorHistory",
+  "_applyEditorHistoryState",
   "_deleteSelectedObject",
   "_updateEditorActionButtons",
   "_updateEditorGrid",
