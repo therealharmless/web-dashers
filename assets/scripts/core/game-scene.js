@@ -1037,29 +1037,26 @@ class GameScene extends UIScene {
   }
 
   _queueGameplayLevelViewReturn() {
-    const currentLevelId = window.currentlevel?.[2] ?? window._onlineLevelId ?? null;
+    const currentLevelId = window.currentlevel?.[2] ?? null;
     const pendingCreatedReturn = window._createdLevelReturnToView || null;
-    const candidateCreatedIds = [
-      pendingCreatedReturn?.createdId,
-      currentLevelId,
-      window._onlineLevelId
-    ].filter(value => value !== undefined && value !== null);
 
     let createdLevel = null;
-    try {
-      const createdLevels = JSON.parse(localStorage.getItem("created_levels") || "[]");
-      createdLevel = createdLevels.find(level => {
-        if (!level) return false;
-        return candidateCreatedIds.some(id =>
-          String(level.createdId) === String(id) ||
-          (level.levelId !== undefined && level.levelId !== null && String(level.levelId) === String(id))
-        );
-      }) || null;
-    } catch (err) {
-      console.warn("Failed to determine the created-level return target", err);
+    if (currentLevelId !== null && currentLevelId !== undefined) {
+      try {
+        const createdLevels = JSON.parse(localStorage.getItem("created_levels") || "[]");
+        createdLevel = createdLevels.find(level =>
+          level && String(level.createdId) === String(currentLevelId)
+        ) || null;
+      } catch (err) {
+        console.warn("Failed to determine the created-level return target", err);
+      }
     }
 
-    if (createdLevel || pendingCreatedReturn?.snapshot) {
+    const pendingSnapshotMatches = !!(pendingCreatedReturn?.snapshot &&
+      currentLevelId !== null && currentLevelId !== undefined &&
+      String(pendingCreatedReturn.createdId) === String(currentLevelId));
+
+    if (createdLevel || pendingSnapshotMatches) {
       const targetLevel = createdLevel || pendingCreatedReturn.snapshot;
       window._createdLevelReturnToView = {
         createdId: targetLevel.createdId ?? pendingCreatedReturn?.createdId ?? currentLevelId,
@@ -1087,6 +1084,8 @@ class GameScene extends UIScene {
     }
 
     window._createdLevelReturnToView = null;
+    window._editorReturnToLevelViewId = null;
+    window._onlineReturnToPlayMenu = null;
     return false;
   }
 

@@ -2456,7 +2456,7 @@ window.LevelObject = class LevelObject {
     const worldX = levelObj.x * 2;
     const baseY = b(levelObj.y * 2);
     const isStartPositionTrigger = [31, 34].includes(parseInt(levelObj.id ?? 0, 10));
-    const triggerContainer = scene.add.container(worldX, 0);
+    const triggerContainer = scene.add.container(worldX, baseY);
     triggerContainer.setDepth(995);
     triggerContainer._eeLayer = 2;
     triggerContainer._eeWorldX = worldX;
@@ -2480,7 +2480,7 @@ window.LevelObject = class LevelObject {
 
       hitboxGfx = scene.add.graphics();
       hitboxGfx.lineStyle(2, 0x1dffff, 1);
-      hitboxGfx.strokeRect(-30, baseY - 30, 60, 60);
+      hitboxGfx.strokeRect(-30, -30, 60, 60);
       hitboxGfx._eeEditorTriggerHitbox = true;
       hitboxGfx.setVisible(isTouchTrigger && !isSpawnTriggeredTrigger);
     }
@@ -2488,7 +2488,7 @@ window.LevelObject = class LevelObject {
     const frameName = this._getTriggerFrameName(scene, objectDef, levelObj);
     let triggerSprite = null;
     if (frameName && this._textureHasFrame(scene, frameName)) {
-      triggerSprite = addImageToScene(scene, 0, baseY, frameName);
+      triggerSprite = addImageToScene(scene, 0, 0, frameName);
       if (triggerSprite) {
         this._applyVisualProps(scene, triggerSprite, frameName, levelObj, objectDef);
         triggerSprite.setAlpha(0.95);
@@ -2497,7 +2497,7 @@ window.LevelObject = class LevelObject {
     }
 
     const labelText = this._getTriggerTargetLabel(levelObj);
-    const labelY = baseY + 10;
+    const labelY = 10;
     let label = null;
     if (labelText) {
       if (scene.cache?.bitmapFont?.has && scene.cache.bitmapFont.has("bigFont")) {
@@ -2553,7 +2553,7 @@ window.LevelObject = class LevelObject {
     triggerContainer.getBounds = () => {
       const boundsTarget = triggerSprite || label;
       if (boundsTarget?.getBounds) return boundsTarget.getBounds();
-      return new Phaser.Geom.Rectangle(triggerContainer.x - 20, baseY - 20, 40, 40);
+      return new Phaser.Geom.Rectangle(triggerContainer.x - 20, triggerContainer.y - 20, 40, 40);
     };
 
     this.topContainer.add(triggerContainer);

@@ -196,6 +196,47 @@ class LevelEditor {
         moveSelectedObjectsWithKey(amount, 0);
     }, true);
 
+    if (this._editorShortcutKeyHandler) {
+        window.removeEventListener("keydown", this._editorShortcutKeyHandler);
+        this._editorShortcutKeyHandler = null;
+    }
+    const shortcutHandler = (event) => {
+        if (!window.isEditor || window.isEditorPause) return;
+        if (this._editorPlaytestActive || this._editorPlaytestPaused) return;
+        if (this._editorTextInputFocused) return;
+        if (this._editorObjectOptionsPopup || this._editorLevelSettingsPopup || this._editorColorPickerPopup || this._editorHorizontalOptionPopup || this._editorStartOptionsPopup || this._editorStartPositionSettingsPopup || this._editorTriggerChannelPopup) return;
+        if (event.repeat) return;
+        const key = String(event.key || "");
+        const lower = key.toLowerCase();
+        if (event.ctrlKey || event.metaKey) {
+            if (event.altKey) return;
+            if (lower === "c") {
+                event.preventDefault();
+                this._copySelectedEditorObjects();
+            } else if (lower === "x") {
+                event.preventDefault();
+                this._cutSelectedEditorObjects();
+            } else if (lower === "v") {
+                event.preventDefault();
+                this._pasteEditorClipboard();
+            }
+            return;
+        }
+        if (event.altKey) return;
+        if (key === "Delete" || key === "Backspace") {
+            const selectedIds = this._getCurrentSelectedEditorObjectIds ? this._getCurrentSelectedEditorObjectIds() : [];
+            if (!selectedIds.length) return;
+            event.preventDefault();
+            this._deleteSelectedObject();
+        }
+    };
+    this._editorShortcutKeyHandler = shortcutHandler;
+    window.addEventListener("keydown", shortcutHandler);
+    this.events.once("shutdown", () => {
+        window.removeEventListener("keydown", shortcutHandler);
+        if (this._editorShortcutKeyHandler === shortcutHandler) this._editorShortcutKeyHandler = null;
+    });
+
     this._createEditorGui();
   }
 
@@ -2656,6 +2697,99 @@ class LevelEditor {
 
     this._selectEditorObjectsByIds(mergedIds, 0x00ff00);
     return true;
+  }
+
+
+  _spawnClonedEditorSaveObject(src) {
+    if (!src) return -1;
+    const clone = JSON.parse(JSON.stringify(src));
+    const cloneObjectId = parseInt(clone.id ?? 0, 10);
+    if (cloneObjectId === 142 && !this._canPlaceSecretCoin(142)) return -1;
+    delete clone._eeObjectId;
+
+    window.levelObjects.push(clone);
+    this._level._spawnObject(clone);
+
+    const newObjectId = Number.isInteger(clone._eeObjectId)
+        ? clone._eeObjectId
+        : Math.max(0, (this._level._nextObjectId || 1) - 1);
+    const newestSprites = this._level.objectSprites[newObjectId];
+
+    if (newestSprites && newestSprites.length) {
+        const depthBase = {
+            "-5": -12,
+            "-3": -9,
+            "-1": -6,
+            0: 0,
+            1: 3,
+            3: 6,
+            5: 9,
+            7: 10.5,
+            9: 12,
+            11: 13.5
+        };
+
+        const finalDepth =
+            (depthBase[clone.zLayer] || 0) +
+            (clone.zOrder * 0.01);
+
+        for (const spr of newestSprites) {
+            if (!spr) continue;
+
+            spr.setDepth((spr._eeZDepth || finalDepth) + 10);
+
+            if (spr._eeLayer === 2) {
+                if (this._level.topContainer && !this._level.topContainer.exists(spr)) {
+                    this._level.topContainer.add(spr);
+                }
+            } else if (this._level.container && !this._level.container.exists(spr)) {
+                this._level.container.add(spr);
+            }
+        }
+    }
+
+    return newObjectId;
+  }
+
+
+  _copySelectedEditorObjects() {
+    const selectedObjectIds = this._getCurrentSelectedEditorObjectIds();
+    const entries = [];
+    for (const selectedObjectId of selectedObjectIds) {
+        const src = this._getEditorSaveObjectForObjectId(selectedObjectId);
+        if (!src) continue;
+        const clone = JSON.parse(JSON.stringify(src));
+        delete clone._eeObjectId;
+        entries.push(clone);
+    }
+    if (!entries.length) return false;
+    this._editorClipboard = entries;
+    return true;
+  }
+
+
+  _cutSelectedEditorObjects() {
+    if (!this._copySelectedEditorObjects()) return;
+    this._deleteSelectedObject();
+  }
+
+
+  _pasteEditorClipboard() {
+    const entries = Array.isArray(this._editorClipboard) ? this._editorClipboard : [];
+    if (!entries.length) return;
+    const newObjectIds = [];
+    for (const entry of entries) {
+        const newObjectId = this._spawnClonedEditorSaveObject(entry);
+        if (newObjectId >= 0) newObjectIds.push(newObjectId);
+    }
+    if (newObjectIds.length) {
+        this._selectEditorObjectsByIds(newObjectIds, 0x00ffff);
+    } else {
+        this._clearEditorSelection();
+    }
+    this._applyEditorLayerFilter?.();
+    this._refreshEditorCollisionCaches();
+    this._buildObjectGrid();
   }
 
 
@@ -9274,6 +9408,10 @@ LevelEditor.methodNames = [
   "_updateEditorBoxSelect",
   "_finishEditorBoxSelect",
   "_duplicateSelectedObject",
+  "_spawnClonedEditorSaveObject",
+  "_copySelectedEditorObjects",
+  "_cutSelectedEditorObjects",
+  "_pasteEditorClipboard",
   "_deleteSelectedObject",
   "_updateEditorActionButtons",
   "_updateEditorGrid",

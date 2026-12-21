@@ -1657,6 +1657,35 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
  const keyHandler = (event) => {
  if (!this._activeInput) return;
+ const inputName = this._activeInput;
+ if (event.ctrlKey || event.metaKey) {
+ const key = String(event.key || "").toLowerCase();
+ if (!["c", "x", "v"].includes(key)) return;
+ event.preventDefault();
+ const fieldKey = inputName === 'title' ? "levelName" : "description";
+ const maxLen = inputName === 'title' ? 20 : 150;
+ const getValue = () => inputName === 'title' ? level.levelName : (level.description || "");
+ const setValue = (value) => {
+ if (inputName === 'title') level.levelName = value; else level.description = value;
+ saveToLS(fieldKey, value);
+ cursorVisible = true;
+ updateDisplay();
+ };
+ if (key === "c" || key === "x") {
+ const text = getValue();
+ if (text && navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(() => {});
+ if (key === "x") setValue("");
+ return;
+ }
+ const applyPaste = (text) => {
+ if (typeof text !== "string" || !text) return;
+ const cleaned = inputName === 'title' ? text.replace(/[\r\n]+/g, " ") : text.replace(/\r\n?/g, "\n");
+ setValue((getValue() + cleaned).slice(0, maxLen));
+ };
+ if (navigator.clipboard?.readText) navigator.clipboard.readText().then(applyPaste).catch(() => {});
+ return;
+ }
+ if (event.altKey) return;
  if (event.key === "Backspace") {
  if (this._activeInput === 'title') level.levelName = level.levelName.slice(0, -1);
  else level.description = (level.description || "").slice(0, -1);
@@ -4322,12 +4351,21 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
  const deathsBtn = this.add.image(sw - 40, + 120, "GJ_GameSheet04", "sideBtn_death_001.png")
  .setScrollFactor(0).setDepth(200)
  .setInteractive();
- this._makeBouncyButton(deathsBtn, 1, () => this.openDeathStats());
+ this._makeBouncyButton(deathsBtn, 1, () => {
+ if (this._levelSelectIsComingSoonPage) return;
+ this.openDeathStats();
+ });
  this._applyLockedGray(deathsBtn);
   const infoBtn = this.add.image(sw - 40, 40, "GJ_GameSheet03", "GJ_infoIcon_001.png")
  .setScrollFactor(0).setDepth(152)
  .setInteractive();
- this._makeBouncyButton(infoBtn, 1, () => this._buildLevelStatsPopup());
+ this._makeBouncyButton(infoBtn, 1, () => {
+ if (this._levelSelectIsComingSoonPage) {
+ this._buildLevelStatsPopup({ name: "Coming Soon!", comingSoon: true });
+ } else {
+ this._buildLevelStatsPopup();
+ }
+ });
  const floorLineFrame = this.textures.getFrame("GJ_WebSheet", "floorLine_01_001.png");
  const floorLineW = floorLineFrame ? floorLineFrame.width : 888;
  const floorLineScale = sw / floorLineW;
@@ -5724,7 +5762,8 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       const centerX = screenWidth / 2, centerY = screenHeight / 2;
       const panelW = 600, panelH = 420;
 
-      const levelName = (override && override.name) || (window.currentlevel && window.currentlevel[1]) || "Unnamed";
+      const isComingSoon = !!(override && override.comingSoon);
+      const levelName = isComingSoon ? (override.name || "Coming Soon!") : ((override && override.name) || (window.currentlevel && window.currentlevel[1]) || "Unnamed");
       const levelKey = (override && override.key) || (window.currentlevel && window.currentlevel[2]) || "level_1";
       const bestNormal = Math.floor(parseFloat(localStorage.getItem("bestPercent_" + levelKey) || "0"));
       const bestPractice = Math.floor(parseFloat(localStorage.getItem("practiceBestPercent_" + levelKey) || "0"));
@@ -5741,9 +5780,11 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       const bgKey = this.textures.exists("square01_001") ? "square01_001" : "GJ_square01";
       inner.add(this.add.nineslice(0, 0, bgKey, null, panelW, panelH, 53, 53, 53, 53));
 
-      inner.add(this.add.bitmapText(0, -panelH / 2 + 60, "goldFont", "Level Stats", 48).setOrigin(0.5));
+      inner.add(this.add.bitmapText(0, -panelH / 2 + 60, "goldFont", isComingSoon ? "Coming Soon!" : "Level Stats", 48).setOrigin(0.5));
 
-      const rows = [
+      const rows = isComingSoon ? [
+        { text: "More levels are coming soon!", color: "#ffff00", value: null }
+    ] : [
         { text: levelName, color: "#ffff00", value: null },
         { text: "Total Attempts", color: "#3cdc50", value: String(attempts) },
        { text: "Total Jumps", color: "#5aa0ff", value: String(jumps) },

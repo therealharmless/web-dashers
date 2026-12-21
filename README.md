@@ -58,6 +58,10 @@
 - **Fullscreen Button** - Fixed an error from the fullscreen button when it was clicked twice quickly. The game now opens fullscreen, or fails without an error when the browser blocks fullscreen.
 - **Speedhack Audio** - The speedhack no longer slows the level complete sound, menu music or menu sound effects. Audio goes back to normal speed when a level ends or when you return to the menu.
 - **Embed Text** - Fixed a small typo in the social media embed description ("a level search").
+- **Coming Soon Info Popup** - The info button on the "Coming Soon!" page now shows Coming Soon info, not the stats of the last level you viewed. The deaths button on that page no longer calls the last level's stats.
+- **Editor Trigger Positions** - Triggers that belong to a group no longer shift away from their place during editor playtest. Their editor icon now moves with the group, and returns to the right place after the test.
+- **Editor Shortcuts** - Added Ctrl+C, Ctrl+X, Ctrl+V and Delete/Backspace for the level editor. While typing in the level title or description fields, Ctrl+C, Ctrl+X and Ctrl+V now copy, cut and paste text instead of typing the letters.
+- **Back Navigation** - Fixed a bug where exiting a Main Level could open the Play/Edit screen of an old custom level, and where the Back button could repeat screens.
 
 ## Existing Features that are Bugged and are Planned on being Improved
 - **Slopes** - Slopes are in game but extremely buggy in most Gamemodes but makes more levels possible than without them.
