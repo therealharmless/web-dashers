@@ -343,12 +343,15 @@ class BootScene extends Phaser.Scene {
 
       for (let i = 1; i < 23; i++) {
         let index = i - 1;
-        i = String(i);
-        if (i.length < 2) i = "0" + i;
+        let fileNumber = String(i);
+        if (fileNumber.length < 2) fileNumber = "0" + fileNumber;
         let paddedIndex = String(index);
         if (paddedIndex.length < 2) paddedIndex = "0" + paddedIndex;
-        this.load.image("groundSquare_" + paddedIndex + "_001.png", "assets/game-sprites/game-ground/groundSquare_" + i + "_001.png");
-        this.load.image("groundSquare_" + paddedIndex + "_2_001.png", "assets/game-sprites/game-ground/groundSquare_" + i + "_2_001.png");
+        this.load.image("groundSquare_" + paddedIndex + "_001.png", "assets/game-sprites/game-ground/groundSquare_" + fileNumber + "_001.png");
+        // Ground styles 01-07 have no second layer texture, so do not request it.
+        if (i >= 8) {
+          this.load.image("groundSquare_" + paddedIndex + "_2_001.png", "assets/game-sprites/game-ground/groundSquare_" + fileNumber + "_2_001.png");
+        }
       }
 
       for (let i = 1; i < 60; i++) {
