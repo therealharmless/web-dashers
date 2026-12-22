@@ -6397,6 +6397,44 @@ class LevelEditor {
   }
 
 
+  _getEditorCounterLabelAlign(saveObj) {
+    const raw = saveObj?._raw || {};
+    const value = parseInt(raw[391] ?? raw["391"] ?? 0, 10);
+    return value === 1 || value === 2 ? value : 0;
+  }
+
+
+  _setEditorCounterLabelAlign(saveObj, value) {
+    if (!saveObj) return;
+    const parsed = parseInt(value ?? 0, 10);
+    const align = parsed === 1 || parsed === 2 ? parsed : 0;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[391] = String(align);
+    saveObj._raw["391"] = String(align);
+    this._syncEditorCounterLabelEntries(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _getEditorCounterLabelItemId(saveObj) {
+    const raw = saveObj?._raw || {};
+    const value = parseInt(raw[80] ?? raw["80"] ?? 0, 10);
+    return Number.isFinite(value) ? Math.max(0, Math.min(9999, value)) : 0;
+  }
+
+
+  _setEditorCounterLabelItemId(saveObj, value) {
+    if (!saveObj) return;
+    const parsed = parseInt(value ?? 0, 10);
+    const itemId = Number.isFinite(parsed) ? Math.max(0, Math.min(9999, parsed)) : 0;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[80] = String(itemId);
+    saveObj._raw["80"] = String(itemId);
+    this._syncEditorCounterLabelEntries(saveObj);
+    this._recordEditorHistory();
+  }
+
+
   _syncEditorCounterLabelEntries(saveObj) {
     if (!saveObj) return;
     const linkedId = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : window.editorSelectedObject;
@@ -6405,11 +6443,20 @@ class LevelEditor {
     const special = this._getEditorCounterLabelSpecial(saveObj);
     const timeCounter = this._getEditorTriggerBool(saveObj, 466);
     const secondsOnly = this._getEditorTriggerBool(saveObj, 389);
+    const align = this._getEditorCounterLabelAlign(saveObj);
+    const itemId = this._getEditorCounterLabelItemId(saveObj);
+    const originX = align === 1 ? 0 : align === 2 ? 1 : 0.5;
     for (const entry of entries) {
       if (!entry || entry.uid !== linkedId) continue;
       entry.special = special;
       entry.timeCounter = timeCounter;
       entry.secondsOnly = secondsOnly;
+      entry.align = align;
+      entry.itemId = itemId;
+      const sprite = entry.sprite;
+      if (sprite && typeof sprite.setOrigin === "function" && sprite.originX !== originX) {
+        sprite.setOrigin(originX, 0.5);
+      }
     }
     this._level?._updateCounterLabels?.();
   }
@@ -8216,8 +8263,8 @@ class LevelEditor {
 
     const sw = screenWidth;
     const sh = screenHeight;
-    const panelW = 700;
-    const panelH = 520;
+    const panelW = 760;
+    const panelH = 620;
     const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
     this._editorObjectOptionsPopup = root;
 
@@ -8231,7 +8278,91 @@ class LevelEditor {
     inner.add(this._drawScale9(0, 0, panelW, panelH, "GJ_square01", corner, 0xffffff, 1));
     inner.add(this.add.bitmapText(0, -(panelH / 2) + 42, "bigFont", "Counter Label", 35).setOrigin(0.5));
 
-    const blurAll = () => {};
+    const focusedInputs = [];
+    const stopInputEvent = (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      event?.stopImmediatePropagation?.();
+    };
+    const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
+
+    const makeStepperInput = ({ x, y, label, getValue, setValue }) => {
+      inner.add(this.add.bitmapText(x, y - 56, "goldFont", label, 27).setOrigin(0.5));
+      const inputW = 102;
+      const inputH = 58;
+      const bg = this.add.graphics();
+      const text = this.add.bitmapText(x, y, "bigFont", "", 32).setOrigin(0.5).setTint(0xffffff);
+      const hit = this.add.rectangle(x, y, inputW, inputH + 4, 0xffffff, 0.001).setOrigin(0.5).setInteractive();
+      const leftArrow = this.add.image(x - 88, y + 1, "GJ_GameSheet03", "edit_leftBtn_001.png").setScale(0.9).setInteractive();
+      const rightArrow = this.add.image(x + 88, y + 1, "GJ_GameSheet03", "edit_leftBtn_001.png").setScale(0.9).setFlipX(true).setInteractive();
+      inner.add([bg, text, hit, leftArrow, rightArrow]);
+      let focused = false;
+      let valueText = String(getValue());
+      let beforeFocus = valueText;
+      const normalize = (raw) => Math.max(0, Math.min(9999, parseInt(raw, 10) || 0));
+      const render = () => {
+        bg.clear();
+        bg.fillStyle(0x000000, 0.43);
+        bg.fillRoundedRect(x - inputW / 2, y - inputH / 2, inputW, inputH, 10);
+        if (!focused) valueText = String(normalize(getValue()));
+        text.setText(`${focused ? valueText : String(normalize(getValue()))}${focused ? "|" : ""}`);
+      };
+      const commit = () => { setValue(normalize(valueText)); render(); };
+      const blur = (commitValue = false) => {
+        if (!focused) return;
+        if (commitValue) commit();
+        focused = false;
+        if (!focusedInputs.some(input => input !== entry && input.focused())) this._editorTextInputFocused = false;
+        render();
+      };
+      const cancel = () => {
+        if (!focused) return;
+        valueText = beforeFocus;
+        focused = false;
+        if (!focusedInputs.some(input => input !== entry && input.focused())) this._editorTextInputFocused = false;
+        render();
+      };
+      const focus = (pointer) => {
+        blurAll(true);
+        valueText = String(normalize(getValue()));
+        beforeFocus = valueText;
+        focused = true;
+        this._editorTextInputFocused = true;
+        render();
+        stopInputEvent(pointer?.event);
+      };
+      const isInside = (pointer) => Math.abs(pointer.x - (sw / 2 + x)) <= inputW / 2 && Math.abs(pointer.y - (sh / 2 + 6 + y)) <= (inputH + 4) / 2;
+      const stepValue = (delta) => { blur(true); setValue(normalize(getValue()) + delta); render(); };
+      hit.on("pointerdown", focus);
+      this._makeBouncyButton(leftArrow, 0.9, () => stepValue(-1));
+      this._makeBouncyButton(rightArrow, 0.9, () => stepValue(1));
+      const entry = {
+        focused: () => focused,
+        blur,
+        cancel,
+        isInside,
+        handleKey: (event) => {
+          if (!focused) return false;
+          if (event.key === "Enter") blur(true);
+          else if (event.key === "Backspace") { valueText = valueText.slice(0, -1); render(); }
+          else if (/^[0-9]$/.test(event.key) && valueText.length < 5) { valueText += event.key; render(); }
+          else if (event.key.length !== 1) return false;
+          return true;
+        },
+        render
+      };
+      focusedInputs.push(entry);
+      render();
+      return entry;
+    };
+
+    const itemIdInput = makeStepperInput({
+      x: 0,
+      y: -165,
+      label: "Item ID",
+      getValue: () => this._getEditorCounterLabelItemId(saveObj),
+      setValue: (value) => this._setEditorCounterLabelItemId(saveObj, value)
+    });
 
     const makeToggle = (x, y, label, getChecked, onToggle) => {
       const row = this.add.container(x, y);
@@ -8254,9 +8385,30 @@ class LevelEditor {
       return { refresh };
     };
 
-    const timeCounterToggle = makeToggle(
-      -270,
-      -125,
+    inner.add(this.add.bitmapText(0, -106, "goldFont", "Align", 27).setOrigin(0.5));
+
+    const alignToggles = [];
+    const makeAlignToggle = (x, label, value) => {
+      const toggle = makeToggle(
+        x,
+        -52,
+        label,
+        () => this._getEditorCounterLabelAlign(saveObj) === value,
+        () => {
+          this._setEditorCounterLabelAlign(saveObj, value);
+          for (const entry of alignToggles) entry.refresh();
+        }
+      );
+      alignToggles.push(toggle);
+    };
+
+    makeAlignToggle(-242, "Left", 1);
+    makeAlignToggle(-58, "Center", 0);
+    makeAlignToggle(162, "Right", 2);
+
+    makeToggle(
+      -320,
+      18,
       "Time Counter",
       () => this._getEditorTriggerBool(saveObj, 466),
       () => {
@@ -8266,8 +8418,8 @@ class LevelEditor {
     );
 
     makeToggle(
-      -270,
-      -60,
+      -320,
+      78,
       "Seconds Only",
       () => this._getEditorTriggerBool(saveObj, 389),
       () => {
@@ -8276,13 +8428,13 @@ class LevelEditor {
       }
     );
 
-    inner.add(this.add.bitmapText(0, 20, "goldFont", "Show Value", 27).setOrigin(0.5));
+    inner.add(this.add.bitmapText(0, 130, "goldFont", "Show Value", 27).setOrigin(0.5));
 
     const specialToggles = [];
     const makeSpecialToggle = (x, label, value) => {
       const toggle = makeToggle(
         x,
-        90,
+        184,
         label,
         () => this._getEditorCounterLabelSpecial(saveObj) === value,
         () => {
@@ -8298,8 +8450,33 @@ class LevelEditor {
     makeSpecialToggle(-42, "Points", -2);
     makeSpecialToggle(152, "Attempts", -3);
 
-    timeCounterToggle.refresh();
+    this._editorGroupInputPointerDownHandler = (pointer) => {
+      if (!this._editorObjectOptionsPopup) return;
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.isInside(pointer)) return;
+      focusedInput.blur(true);
+    };
+    this.input.on("pointerdown", this._editorGroupInputPointerDownHandler);
+
+    this._editorObjectOptionsKeyHandler = (event) => {
+      if (!this._editorObjectOptionsPopup) return;
+      if (event.key === "Escape") {
+        const focusedInput = focusedInputs.find(entry => entry.focused());
+        if (focusedInput) focusedInput.cancel();
+        else this._closeEditorObjectOptionsPopup();
+        stopInputEvent(event);
+        return;
+      }
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.handleKey(event)) stopInputEvent(event);
+    };
+    window.addEventListener("keydown", this._editorObjectOptionsKeyHandler);
+
+    itemIdInput.render?.();
     this._makeEditorOkButton(inner, 0, (panelH / 2) - 48, "OK", () => {
+      blurAll(true);
       this._closeEditorObjectOptionsPopup();
     });
   }
@@ -9744,6 +9921,10 @@ LevelEditor.methodNames = [
   "_isEditorCounterLabelId",
   "_getEditorCounterLabelSpecial",
   "_setEditorCounterLabelSpecial",
+  "_getEditorCounterLabelAlign",
+  "_setEditorCounterLabelAlign",
+  "_getEditorCounterLabelItemId",
+  "_setEditorCounterLabelItemId",
   "_syncEditorCounterLabelEntries",
   "_openEditorCounterLabelOptionsPopup",
   "_openEditorTextObjectOptionsPopup",
