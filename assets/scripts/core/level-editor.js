@@ -9185,6 +9185,41 @@ class LevelEditor {
   }
 
 
+  _makeEditorTriggerChoiceInput(inner, { x, y, label, options, getValue, setValue, width = 130, valueSize = 22, labelSize = 21, boxHeight = 44, labelOffset = 34, arrowGap = 20, arrowScale = 0.78 }) {
+    inner.add(this.add.bitmapText(x, y - labelOffset, "goldFont", label, labelSize).setOrigin(0.5));
+    const bg = this.add.graphics();
+    const text = this.add.bitmapText(x, y, "bigFont", "", valueSize).setOrigin(0.5).setTint(0xffffff);
+    const hit = this.add.rectangle(x, y, width, boxHeight, 0xffffff, 0.001).setOrigin(0.5).setInteractive();
+    const arrowOffset = (width / 2) + arrowGap;
+    const leftArrow = this.add.image(x - arrowOffset, y + 1, "GJ_GameSheet03", "edit_leftBtn_001.png").setScale(arrowScale).setInteractive();
+    const rightArrow = this.add.image(x + arrowOffset, y + 1, "GJ_GameSheet03", "edit_leftBtn_001.png").setScale(arrowScale).setFlipX(true).setInteractive();
+    inner.add([bg, text, hit, leftArrow, rightArrow]);
+    const getOption = () => {
+      const value = getValue();
+      return options.find(option => option.code === value) || options[0];
+    };
+    const render = () => {
+      bg.clear();
+      bg.fillStyle(0x000000, 0.43);
+      bg.fillRoundedRect(x - (width / 2), y - (boxHeight / 2), width, boxHeight, 10);
+      text.setText(getOption().label);
+    };
+    const step = (direction) => {
+      const current = options.findIndex(option => option.code === getValue());
+      const base = current >= 0 ? current : 0;
+      const next = options[(base + direction + options.length) % options.length];
+      if (!next) return;
+      setValue(next.code);
+      render();
+    };
+    this._makeBouncyButton(leftArrow, arrowScale, () => step(-1));
+    this._makeBouncyButton(rightArrow, arrowScale, () => step(1));
+    hit.on("pointerdown", () => step(1));
+    render();
+    return { render };
+  }
+
+
   _openEditorItemEditOptionsPopup(saveObj) {
     if (!saveObj) return;
     this._closeEditorObjectOptionsPopup();
@@ -9192,7 +9227,7 @@ class LevelEditor {
     const sw = screenWidth;
     const sh = screenHeight;
     const panelW = 1040;
-    const panelH = 610;
+    const panelH = 620;
     const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
     this._editorObjectOptionsPopup = root;
 
@@ -9215,35 +9250,83 @@ class LevelEditor {
     const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
 
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: -365, y: -165, label: "Target ID",
+      x: -365, y: -174, label: "Target ID",
       getValue: () => this._getEditorItemTriggerIdValue(saveObj, 51, 1),
       setValue: (value) => this._setEditorItemTriggerIdValue(saveObj, 51, value),
       onPick: () => this._setEditorItemTriggerIdValue(saveObj, 51, this._getNextFreeEditorItemId())
     });
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: -125, y: -165, label: "Item ID 1",
+      x: -125, y: -174, label: "Item ID 1",
       getValue: () => this._getEditorItemTriggerIdValue(saveObj, 80, 1),
       setValue: (value) => this._setEditorItemTriggerIdValue(saveObj, 80, value),
       onPick: () => this._setEditorItemTriggerIdValue(saveObj, 80, this._getNextFreeEditorItemId())
     });
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: 125, y: -165, label: "Item ID 2",
+      x: 125, y: -174, label: "Item ID 2",
       getValue: () => this._getEditorItemTriggerIdValue(saveObj, 95, 1),
       setValue: (value) => this._setEditorItemTriggerIdValue(saveObj, 95, value),
       onPick: () => this._setEditorItemTriggerIdValue(saveObj, 95, this._getNextFreeEditorItemId())
     });
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: 365, y: -165, label: "Mod", decimal: true, signed: true,
+      x: 365, y: -174, label: "Mod", decimal: true, signed: true,
       getValue: () => this._getEditorItemTriggerFloatValue(saveObj, 479, 1, true),
       setValue: (value) => this._setEditorItemTriggerFloatValue(saveObj, 479, value, 1, true)
     });
 
-    const makeOpRow = (headingY, toggleY, xs, defs, getValue, setValue) => {
-      inner.add(this.add.bitmapText(0, headingY, "goldFont", headingLabel, 24).setOrigin(0.5));
+    const paramTypeOptions = [
+      { label: "None", code: 0 }, { label: "Item", code: 1 }, { label: "Timer", code: 2 },
+      { label: "Points", code: 3 }, { label: "Time", code: 4 }, { label: "Attempts", code: 5 }
+    ];
+    const roundingOptions = [
+      { label: "None", code: 0 }, { label: "Round", code: 1 }, { label: "Floor", code: 2 }, { label: "Ceil", code: 3 }
+    ];
+    const signOptions = [{ label: "None", code: 0 }, { label: "Abs", code: 1 }, { label: "Neg", code: 2 }];
+    this._makeEditorTriggerChoiceInput(inner, {
+      x: -360, y: -92, label: "Target Type",
+      options: [{ label: "Item", code: 1 }, { label: "Points", code: 3 }],
+      getValue: () => {
+        const value = this._getEditorItemTriggerTypeValue(saveObj, 478, 1);
+        return value === 0 ? 1 : value;
+      },
+      setValue: (value) => this._setEditorItemTriggerTypeValue(saveObj, 478, value, 1)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      x: 0, y: -92, label: "Param 1 Type", options: paramTypeOptions,
+      getValue: () => this._getEditorItemTriggerTypeValue(saveObj, 476, 1),
+      setValue: (value) => this._setEditorItemTriggerTypeValue(saveObj, 476, value, 1)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      x: 360, y: -92, label: "Param 2 Type", options: paramTypeOptions,
+      getValue: () => this._getEditorItemTriggerTypeValue(saveObj, 477, 1),
+      setValue: (value) => this._setEditorItemTriggerTypeValue(saveObj, 477, value, 1)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      x: -360, y: -18, label: "Round 1", options: roundingOptions,
+      getValue: () => this._getEditorItemTriggerOpValue(saveObj, 485, 0, 3),
+      setValue: (value) => this._setEditorItemTriggerOpValue(saveObj, 485, value, 0, 3)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      x: -120, y: -18, label: "Round 2", options: roundingOptions,
+      getValue: () => this._getEditorItemTriggerOpValue(saveObj, 486, 0, 3),
+      setValue: (value) => this._setEditorItemTriggerOpValue(saveObj, 486, value, 0, 3)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      x: 120, y: -18, label: "Sign 1", options: signOptions,
+      getValue: () => this._getEditorItemTriggerOpValue(saveObj, 578, 0, 2),
+      setValue: (value) => this._setEditorItemTriggerOpValue(saveObj, 578, value, 0, 2)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      x: 360, y: -18, label: "Sign 2", options: signOptions,
+      getValue: () => this._getEditorItemTriggerOpValue(saveObj, 579, 0, 2),
+      setValue: (value) => this._setEditorItemTriggerOpValue(saveObj, 579, value, 0, 2)
+    });
+
+    const makeOpRow = (heading, y, xs, defs, getValue, setValue) => {
+      inner.add(this.add.bitmapText(-460, y, "goldFont", heading, 22).setOrigin(0, 0.5));
       const entries = [];
       defs.forEach((def, index) => {
         const entry = this._makeEditorTriggerToggleRow(
-          inner, xs[index], toggleY, def.label,
+          inner, xs[index], y, def.label,
           () => getValue() === def.code,
           () => {
             blurAll(true);
@@ -9256,23 +9339,20 @@ class LevelEditor {
       return entries;
     };
 
-    let headingLabel = "Assignment";
-    makeOpRow(-98, -52, [-220, -110, 0, 110, 220], [
+    makeOpRow("Assignment", 44, [-220, -110, 0, 110, 220], [
       { label: "=", code: 0 }, { label: "+", code: 1 }, { label: "-", code: 2 }, { label: "x", code: 3 }, { label: "/", code: 4 }
     ], () => this._getEditorItemTriggerOpValue(saveObj, 480, 0, 4), (code) => this._setEditorItemTriggerOpValue(saveObj, 480, code, 0, 4));
 
-    headingLabel = "Parameter";
-    makeOpRow(-16, 28, [-165, -55, 55, 165], [
+    makeOpRow("Parameter", 108, [-165, -55, 55, 165], [
       { label: "+", code: 1 }, { label: "-", code: 2 }, { label: "x", code: 3 }, { label: "/", code: 4 }
     ], () => this._getEditorItemTriggerOpValue(saveObj, 481, 1, 4), (code) => this._setEditorItemTriggerOpValue(saveObj, 481, code, 1, 4));
 
-    headingLabel = "Modifier";
-    makeOpRow(72, 116, [-60, 60], [{ label: "x", code: 3 }, { label: "/", code: 4 }],
+    makeOpRow("Modifier", 172, [-60, 60], [{ label: "x", code: 3 }, { label: "/", code: 4 }],
       () => this._getEditorItemTriggerOpValue(saveObj, 482, 3, 4), (code) => this._setEditorItemTriggerOpValue(saveObj, 482, code, 3, 4));
 
     let touchToggle = null;
     let spawnToggle = null;
-    touchToggle = this._makeEditorTriggerToggleRow(inner, -160, 176, "Touch Trigger",
+    touchToggle = this._makeEditorTriggerToggleRow(inner, -440, -(panelH / 2) + 42, "Touch Trigger",
       () => this._getEditorTriggerBool(saveObj, 11),
       () => {
         blurAll(true);
@@ -9282,7 +9362,7 @@ class LevelEditor {
         touchToggle.refresh();
         spawnToggle.refresh();
       });
-    spawnToggle = this._makeEditorTriggerToggleRow(inner, 90, 176, "Spawn Trigger",
+    spawnToggle = this._makeEditorTriggerToggleRow(inner, 265, -(panelH / 2) + 42, "Spawn Trigger",
       () => this._isEditorTriggerSpawnTriggered(saveObj),
       () => {
         blurAll(true);
@@ -9355,50 +9435,90 @@ class LevelEditor {
     const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
 
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: -360, y: -170, label: "Item ID 1",
+      x: -360, y: -176, label: "Item ID 1",
       getValue: () => this._getEditorItemTriggerIdValue(saveObj, 80, 1),
       setValue: (value) => this._setEditorItemTriggerIdValue(saveObj, 80, value),
       onPick: () => this._setEditorItemTriggerIdValue(saveObj, 80, this._getNextFreeEditorItemId())
     });
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: -120, y: -170, label: "Mod 1", decimal: true, signed: true,
+      x: -120, y: -176, label: "Mod 1", decimal: true, signed: true,
       getValue: () => this._getEditorItemTriggerFloatValue(saveObj, 479, 1, true),
       setValue: (value) => this._setEditorItemTriggerFloatValue(saveObj, 479, value, 1, true)
     });
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: 120, y: -170, label: "Item ID 2",
+      x: 120, y: -176, label: "Item ID 2",
       getValue: () => this._getEditorItemTriggerIdValue(saveObj, 95, 1),
       setValue: (value) => this._setEditorItemTriggerIdValue(saveObj, 95, value),
       onPick: () => this._setEditorItemTriggerIdValue(saveObj, 95, this._getNextFreeEditorItemId())
     });
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: 360, y: -170, label: "Mod 2", decimal: true, signed: true,
+      x: 360, y: -176, label: "Mod 2", decimal: true, signed: true,
       getValue: () => this._getEditorItemTriggerFloatValue(saveObj, 483, 1, true),
       setValue: (value) => this._setEditorItemTriggerFloatValue(saveObj, 483, value, 1, true)
     });
 
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: -300, y: -66, label: "True Group ID",
+      x: -300, y: -72, label: "True Group ID",
       getValue: () => this._getEditorTriggerTargetGroup(saveObj),
       setValue: (value) => this._setEditorTriggerTargetGroup(saveObj, value)
     });
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: 0, y: -66, label: "False Group ID",
+      x: 0, y: -72, label: "False Group ID",
       getValue: () => this._getEditorItemCompareGroup(saveObj, 71, 0),
       setValue: (value) => this._setEditorItemCompareFalseGroup(saveObj, value)
     });
     this._makeEditorTriggerStepperInput(inner, focusedInputs, {
-      x: 300, y: -66, label: "Tolerance", decimal: true, signed: false,
+      x: 300, y: -72, label: "Tolerance", decimal: true, signed: false,
       getValue: () => this._getEditorItemTriggerFloatValue(saveObj, 484, 0, false),
       setValue: (value) => this._setEditorItemTriggerFloatValue(saveObj, 484, value, 0, false)
     });
 
-    const makeOpToggleRow = (headingLabel, headingY, toggleY, xs, defs, getValue, setValue) => {
-      inner.add(this.add.bitmapText(0, headingY, "goldFont", headingLabel, 24).setOrigin(0.5));
+    const sideTypeOptions = [
+      { label: "Constant", code: 0 }, { label: "Item", code: 1 }, { label: "Timer", code: 2 },
+      { label: "Points", code: 3 }, { label: "Time", code: 4 }, { label: "Attempts", code: 5 }
+    ];
+    const roundingOptions = [
+      { label: "None", code: 0 }, { label: "Round", code: 1 }, { label: "Floor", code: 2 }, { label: "Ceil", code: 3 }
+    ];
+    const signOptions = [{ label: "None", code: 0 }, { label: "Abs", code: 1 }, { label: "Neg", code: 2 }];
+    const compactChoice = { y: 8, width: 104, valueSize: 20, labelSize: 18, boxHeight: 40, labelOffset: 30, arrowGap: 12, arrowScale: 0.72 };
+    this._makeEditorTriggerChoiceInput(inner, {
+      ...compactChoice, x: -400, label: "Type 1", options: sideTypeOptions,
+      getValue: () => this._getEditorItemTriggerTypeValue(saveObj, 476, 1),
+      setValue: (value) => this._setEditorItemTriggerTypeValue(saveObj, 476, value, 1)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      ...compactChoice, x: -240, label: "Round 1", options: roundingOptions,
+      getValue: () => this._getEditorItemTriggerOpValue(saveObj, 485, 0, 3),
+      setValue: (value) => this._setEditorItemTriggerOpValue(saveObj, 485, value, 0, 3)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      ...compactChoice, x: -80, label: "Sign 1", options: signOptions,
+      getValue: () => this._getEditorItemTriggerOpValue(saveObj, 578, 0, 2),
+      setValue: (value) => this._setEditorItemTriggerOpValue(saveObj, 578, value, 0, 2)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      ...compactChoice, x: 80, label: "Type 2", options: sideTypeOptions,
+      getValue: () => this._getEditorItemTriggerTypeValue(saveObj, 477, 1),
+      setValue: (value) => this._setEditorItemTriggerTypeValue(saveObj, 477, value, 1)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      ...compactChoice, x: 240, label: "Round 2", options: roundingOptions,
+      getValue: () => this._getEditorItemTriggerOpValue(saveObj, 486, 0, 3),
+      setValue: (value) => this._setEditorItemTriggerOpValue(saveObj, 486, value, 0, 3)
+    });
+    this._makeEditorTriggerChoiceInput(inner, {
+      ...compactChoice, x: 400, label: "Sign 2", options: signOptions,
+      getValue: () => this._getEditorItemTriggerOpValue(saveObj, 579, 0, 2),
+      setValue: (value) => this._setEditorItemTriggerOpValue(saveObj, 579, value, 0, 2)
+    });
+
+    const makeOpRow = (heading, y, xs, defs, getValue, setValue) => {
+      inner.add(this.add.bitmapText(-460, y, "goldFont", heading, 22).setOrigin(0, 0.5));
       const entries = [];
       defs.forEach((def, index) => {
         const entry = this._makeEditorTriggerToggleRow(
-          inner, xs[index], toggleY, def.label,
+          inner, xs[index], y, def.label,
           () => getValue() === def.code,
           () => {
             blurAll(true);
@@ -9411,19 +9531,19 @@ class LevelEditor {
       return entries;
     };
 
-    makeOpToggleRow("Comparison", -20, 14, [-375, -225, -75, 75, 225, 375], [
+    makeOpRow("Comparison", 64, [-225, -115, -5, 105, 215, 325], [
       { label: "==", code: 0 }, { label: ">", code: 1 }, { label: ">=", code: 2 }, { label: "<", code: 3 }, { label: "<=", code: 4 }, { label: "!=", code: 5 }
     ], () => this._getEditorItemTriggerOpValue(saveObj, 482, 0, 5), (code) => this._setEditorItemTriggerOpValue(saveObj, 482, code, 0, 5));
 
     const compareOps = [{ label: "+", code: 1 }, { label: "-", code: 2 }, { label: "x", code: 3 }, { label: "/", code: 4 }];
-    makeOpToggleRow("Mod 1 Operator", 48, 84, [-210, -70, 70, 210], compareOps,
+    makeOpRow("Mod 1 Operator", 128, [-210, -70, 70, 210], compareOps,
       () => this._getEditorItemTriggerOpValue(saveObj, 480, 3, 4), (code) => this._setEditorItemTriggerOpValue(saveObj, 480, code, 3, 4));
-    makeOpToggleRow("Mod 2 Operator", 118, 154, [-210, -70, 70, 210], compareOps,
+    makeOpRow("Mod 2 Operator", 192, [-210, -70, 70, 210], compareOps,
       () => this._getEditorItemTriggerOpValue(saveObj, 481, 3, 4), (code) => this._setEditorItemTriggerOpValue(saveObj, 481, code, 3, 4));
 
     let touchToggle = null;
     let spawnToggle = null;
-    touchToggle = this._makeEditorTriggerToggleRow(inner, -170, 194, "Touch Trigger",
+    touchToggle = this._makeEditorTriggerToggleRow(inner, -440, -(panelH / 2) + 42, "Touch Trigger",
       () => this._getEditorTriggerBool(saveObj, 11),
       () => {
         blurAll(true);
@@ -9433,7 +9553,7 @@ class LevelEditor {
         touchToggle.refresh();
         spawnToggle.refresh();
       });
-    spawnToggle = this._makeEditorTriggerToggleRow(inner, 90, 194, "Spawn Trigger",
+    spawnToggle = this._makeEditorTriggerToggleRow(inner, 265, -(panelH / 2) + 42, "Spawn Trigger",
       () => this._isEditorTriggerSpawnTriggered(saveObj),
       () => {
         blurAll(true);
@@ -11295,6 +11415,7 @@ LevelEditor.methodNames = [
   "_setEditorItemCompareFalseGroup",
   "_getNextFreeEditorItemId",
   "_makeEditorTriggerStepperInput",
+  "_makeEditorTriggerChoiceInput",
   "_makeEditorTriggerToggleRow",
   "_syncEditorItemTrigger",
   "_openEditorItemTriggerOptionsPopup",
