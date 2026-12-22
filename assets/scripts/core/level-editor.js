@@ -1648,6 +1648,10 @@ class LevelEditor {
             this._level.stepPulseTriggers(subStepDelta / 60, this._colorManager);
             this._level.checkTimeWarpTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
             this._colorManager.step(subStepDelta / 60);
+            if (!this._state.isDead) {
+                this._level.elapsedTime = (Number(this._level.elapsedTime) || 0) + subStepDelta / 60;
+            }
+            this._level._updateCounterLabels?.();
             this._level.applyShakeToOffsets?.(this.time.now);
         }
     } finally {
@@ -2447,6 +2451,7 @@ class LevelEditor {
                     }
                     continue;
                 }
+                if (s._eeCounterLabel) continue;
                 s.angle += degrees;
             }
         }
@@ -2475,6 +2480,7 @@ class LevelEditor {
             if (sprites) {
                 for (const s of sprites) {
                     if (!s) continue;
+                    if (s._eeCounterLabel) continue;
                     s.setFlipX(!s.flipX);
                     s.angle = -s.angle;
                 }
@@ -2486,6 +2492,7 @@ class LevelEditor {
             if (sprites) {
                 for (const s of sprites) {
                     if (!s) continue;
+                    if (s._eeCounterLabel) continue;
                     s.setFlipY(!s.flipY);
                     s.angle = -s.angle;
                 }
@@ -2863,6 +2870,10 @@ class LevelEditor {
         if (Array.isArray(this._level.objectSprites)) {
             this._level.objectSprites[selectedObjectId] = null;
         }
+    }
+
+    if (Array.isArray(this._level?._counterLabels)) {
+        this._level._counterLabels = this._level._counterLabels.filter(entry => !entry || !selectedIdSet.has(entry.uid));
     }
 
     if (Array.isArray(this._level.objects)) {

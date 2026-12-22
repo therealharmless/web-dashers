@@ -70,6 +70,7 @@
 - **2.2 Start** - Added the 2.2 Random, Offset and End triggers. Added the 17 editor button icons that were missing from the GJ_GameSheet02 sheet. 2.2 objects and particle objects now show in levels.
 - **Counter Label** - Counter Labels now show a running level timer (2 decimals) or whole seconds with Seconds Only. Main Time, Points (collected coins) and Attempts now show the right values, and the Attempts label uses the current attempt. Left and Right align now work.
 - **Editor Counter Label Options** - You can now select a Counter Label in the level editor and open its options. You can set Item ID, Align, Time Counter, Seconds Only, Main Time, Points and Attempts.
+- **Editor Counter Label Preview** - Counter Labels now show a live preview in the level editor. The text, placement and align update when you move the label or change its options, without starting playtest.
 - **Ghost Trail** - Ghost Trail now makes ghosts in ship, ball, UFO and wave modes, plus robot, spider and swing modes.
 - **Offset Trigger Axis Lock** - The Offset trigger now reads key 101 (`xy_only`), so X-only and Y-only offsets match real 2.2 levels. Checked the Random (51, 71, 10) and Offset (28, 29, 10, 30, 85) trigger keys against real 2.2 level data; they match.
 

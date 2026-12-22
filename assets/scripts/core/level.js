@@ -2593,6 +2593,10 @@ window.LevelObject = class LevelObject {
     this._setTriggerEditorVisualVisible(visual, !!window.isEditor);
 
     if (Number.isInteger(linkedObjectId)) {
+      const counterPreview = (this.objectSprites[linkedObjectId] || []).find(s => s && s._eeCounterLabel);
+      if (counterPreview && counterPreview.parentContainer === this.topContainer && this.topContainer.bringToTop) {
+        this.topContainer.bringToTop(counterPreview);
+      }
       if (!this.objectSprites[linkedObjectId]) this.objectSprites[linkedObjectId] = [];
       this.objectSprites[linkedObjectId].push(triggerContainer);
     }
@@ -2886,7 +2890,7 @@ window.LevelObject = class LevelObject {
 
   _spawnCounterLabel(levelObj, objectDef, linkedObjectId) {
     const scene = this._scene;
-    if (!scene || (window.isEditor && !scene._editorPlaytestActive)) return null;
+    if (!scene) return null;
     const raw = levelObj._raw || {};
     const worldX = levelObj.x * 2;
     const baseY = b(levelObj.y * 2);
@@ -2915,12 +2919,13 @@ window.LevelObject = class LevelObject {
       if (!this._colorChannelSprites[colorChannel]) this._colorChannelSprites[colorChannel] = [];
       this._colorChannelSprites[colorChannel].push(label);
     }
-    label._eeLayer = 1;
+    const isEditorLabel = !!window.isEditor;
+    label._eeLayer = isEditorLabel ? 2 : 1;
     label._eeWorldX = worldX;
     label._eeBaseY = baseY;
     label._eeOrigWorldX = worldX;
     label._eeOrigBaseY = baseY;
-    label._eeZDepth = 0;
+    label._eeZDepth = isEditorLabel ? 1000 : 0;
     label._eeOrigAlpha = 1;
     label._eeObjectId = linkedObjectId;
     label._eeCounterLabel = true;
@@ -2945,20 +2950,21 @@ window.LevelObject = class LevelObject {
 
   _updateCounterLabels() {
     if (!this._counterLabels || !this._counterLabels.length) return;
-    const attempts = Math.max(1, parseInt(this._scene?._levelAttempts ?? 1, 10) || 1);
-    const elapsed = Math.max(0, Number(this.elapsedTime) || 0);
-    const points = Math.max(0, Math.floor(Number(this._points) || 0));
+    const isEditorPreview = !!window.isEditor && !this._scene?._editorPlaytestActive;
+    const attempts = isEditorPreview ? 1 : Math.max(1, parseInt(this._scene?._levelAttempts ?? 1, 10) || 1);
+    const elapsed = isEditorPreview ? 0 : Math.max(0, Number(this.elapsedTime) || 0);
+    const points = isEditorPreview ? 0 : Math.max(0, Math.floor(Number(this._points) || 0));
     for (const entry of this._counterLabels) {
       if (!entry) continue;
       const sprite = entry.sprite;
-      if (!sprite || sprite.destroyed) continue;
+      if (!sprite || sprite.destroyed || sprite.active === false || sprite.scene === null) continue;
       const formatTime = () => entry.secondsOnly ? String(Math.floor(elapsed)) : elapsed.toFixed(2);
       let text;
       if (entry.special === -3) text = String(attempts);
       else if (entry.special === -2) text = String(points);
       else if (entry.special === -1) text = formatTime();
       else if (entry.timeCounter) text = formatTime();
-      else text = String(this._itemCounts?.[entry.itemId] || 0);
+      else text = String(isEditorPreview ? 0 : (this._itemCounts?.[entry.itemId] || 0));
       if (text === entry.text) continue;
       entry.text = text;
       if (typeof sprite.setText === "function") sprite.setText(text);
