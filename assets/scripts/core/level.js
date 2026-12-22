@@ -196,7 +196,7 @@ function parseLevel(levelString) {
   try{
     decompressedString = function (compressedString) {
       let getBase64 = function (compressedString) {
-        let lessCluttered = compressedString.replace(/-/g, "+").replace(/_/g, "/");
+        let lessCluttered = compressedString.replace(/\0/g, "").trim().replace(/-/g, "+").replace(/_/g, "/");
         while (lessCluttered.length % 4 != 0) {
           lessCluttered += "=";
         }
@@ -3664,7 +3664,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1931) {
+    if (levelObj.id === 1931 || levelObj.id === 3600) {
       const _raw = levelObj._raw;
       this._endTriggers.push({
         ...triggerBase,

@@ -4414,7 +4414,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
  const arrowL = this.add.image(55, cy - 15, "GJ_GameSheet03", "navArrowBtn_001.png").setScrollFactor(0).setDepth(154).setScale(1.1).setFlipX(true).setInteractive();
  const arrowR = this.add.image(sw - 55, cy - 15, "GJ_GameSheet03", "navArrowBtn_001.png").setScrollFactor(0).setDepth(154).setScale(1.1).setFlipX(false).setInteractive();
  const allLevels = window.allLevels || [];
- const _hiddenLevels = ["level_22", "level_67"];
+ const _hiddenLevels = ["level_67"];
  const visibleLevels = allLevels.filter(level => !(level && _hiddenLevels.includes(level[2])));
  const pageCount = visibleLevels.length + 1;
  let currentPageIndex = visibleLevels.findIndex(l => l[2] === window.currentlevel[2]);

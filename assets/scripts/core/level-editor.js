@@ -6460,7 +6460,7 @@ class LevelEditor {
     } else if (this._isEditorTextObjectId(saveObj.id)) {
         this._openEditorTextObjectOptionsPopup(saveObj);
     } else {
-        this._openEditorComingSoonTriggerPopup(saveObj);
+        this._openEditorGeneralTriggerOptionsPopup(saveObj);
     }
   }
 
@@ -10035,6 +10035,352 @@ class LevelEditor {
   }
 
 
+  _getEditorTriggerRawNumber(saveObj, key, fallback = 0, decimal = false) {
+    const raw = saveObj?._raw || {};
+    const parsed = decimal ? parseFloat(raw[key] ?? raw[String(key)] ?? fallback) : parseInt(raw[key] ?? raw[String(key)] ?? fallback, 10);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+
+
+  _setEditorTriggerRawNumber(saveObj, key, value, decimal = false) {
+    if (!saveObj) return;
+    const parsed = Number(value);
+    const next = Number.isFinite(parsed) ? (decimal ? Math.round(parsed * 1000) / 1000 : Math.round(parsed)) : 0;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[key] = String(next);
+    saveObj._raw[String(key)] = String(next);
+    this._level?.updateTriggerEditorVisuals?.();
+    this._recordEditorHistory();
+  }
+
+
+  _getEditorGeneralTriggerFields(saveObj) {
+    const raw = saveObj?._raw || {};
+    const has = (key) => raw[key] !== undefined || raw[String(key)] !== undefined;
+    const num = (label, key, opts = {}) => ({ label, key, kind: "number", ...opts });
+    const bool = (label, key) => ({ label, key, kind: "bool" });
+    const id = parseInt(saveObj?.id ?? 0, 10);
+    switch (id) {
+      case 1006:
+        return [
+          num("Type 0C/1G", 52),
+          num("Target ID", 51),
+          num("Fade In", 45, { decimal: true }),
+          num("Hold", 46, { decimal: true }),
+          num("Fade Out", 47, { decimal: true }),
+          num("Red", 7),
+          num("Green", 8),
+          num("Blue", 9)
+        ];
+      case 1007:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Duration", 10, { decimal: true }),
+          num("Opacity", 35, { decimal: true })
+        ];
+      case 1346:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Center Group", 71),
+          num("Degrees", 68, { decimal: true, signed: true }),
+          num("Duration", 10, { decimal: true }),
+          num("Times 360", 69),
+          bool("Lock Rotation", 70)
+        ];
+      case 1347:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Follow Group", 71),
+          num("X Mod", 72, { decimal: true, signed: true }),
+          num("Y Mod", 73, { decimal: true, signed: true }),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 1814:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Speed", 90, { decimal: true }),
+          num("Delay", 91, { decimal: true }),
+          num("Offset", 92, { decimal: true, signed: true }),
+          num("Max Speed", 105, { decimal: true }),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 1520:
+        return [
+          num("Duration", 10, { decimal: true }),
+          num("Strength", 75, { decimal: true }),
+          num("Interval", 84, { decimal: true })
+        ];
+      case 1585:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Animation ID", 76)
+        ];
+      case 1616:
+        return [num("Target Group", 51, { group: true })];
+      case 1595:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Toggle Type", 56),
+          num("Dual Action", 198),
+          num("Special Mode", 89),
+          bool("Dual Touch", 81),
+          bool("Hold Mode", 82)
+        ];
+      case 1815:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Block A", 80),
+          num("Block B", 95),
+          bool("Activate", 56),
+          bool("On Exit", 93)
+        ];
+      case 1812:
+        return [
+          num("Target Group", 51, { group: true }),
+          bool("Activate", 56)
+        ];
+      case 1912:
+        return [
+          num("Group 1", 51, { group: true }),
+          num("Group 2", 71),
+          num("Chance", 10, { decimal: true })
+        ];
+      case 1916:
+        return [
+          num("Offset X", 28, { decimal: true, signed: true }),
+          num("Offset Y", 29, { decimal: true, signed: true }),
+          num("Duration", 10, { decimal: true }),
+          num("XY 0/1X/2Y", 101)
+        ];
+      case 1935:
+        return [num("Speed", 120, { decimal: true })];
+      case 1913:
+        return [
+          num("Zoom", 371, { decimal: true }),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 1914:
+        return [num("Duration", 10, { decimal: true })];
+      case 2015:
+        return [
+          num("Degrees", 68, { decimal: true, signed: true }),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 2016:
+        return [
+          num("Target Group", 57),
+          num("Zoom", 371, { decimal: true }),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 2062:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Direction", 164),
+          num("Value", 170)
+        ];
+      case 2067:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Center Group", 57),
+          num("Scale X", 150, { decimal: true }),
+          num("Scale Y", 151, { decimal: true }),
+          num("Duration", 10, { decimal: true }),
+          num("Easing", 30)
+        ];
+      case 2069:
+        return [
+          num("Value", 135, { decimal: true }),
+          num("Strength", 149, { decimal: true })
+        ];
+      case 2900:
+        return [
+          num("Degrees", 6, { decimal: true, signed: true }),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 2999:
+        return [
+          num("Angle", 29, { decimal: true, signed: true }),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 3006:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Area Group", 57),
+          num("Offset X", 218, { decimal: true, signed: true }),
+          num("Offset Y", 219, { decimal: true, signed: true }),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 3010:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Area Group", 57),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 3020:
+        return [
+          num("Area Group", 57),
+          num("Offset Y", 220, { decimal: true, signed: true }),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 3021:
+        return [
+          num("Area Group", 57),
+          num("Duration", 10, { decimal: true })
+        ];
+      case 3029:
+        return [num("Background ID", 533)];
+      case 3608:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Particle Group", 71)
+        ];
+      default: {
+        const fields = [];
+        if (has(51)) fields.push(num("Target Group", 51, { group: true }));
+        if (has(10)) fields.push(num("Duration", 10, { decimal: true }));
+        return fields;
+      }
+    }
+  }
+
+
+  _getEditorGeneralTriggerTitle(id) {
+    const names = {
+      32: "Ghost Trail On", 33: "Ghost Trail Off", 1006: "Pulse Trigger", 1007: "Alpha Trigger",
+      1346: "Rotate Trigger", 1347: "Follow Trigger", 1520: "Shake Trigger", 1585: "Animate Trigger",
+      1595: "Touch Trigger", 1612: "Hide Player", 1613: "Show Player", 1616: "Stop Trigger",
+      1812: "On Death Trigger", 1814: "Follow Player Y", 1815: "Collision Trigger", 1816: "Collision Block",
+      1818: "BG Effect On", 1819: "BG Effect Off", 1912: "Random Trigger", 1913: "Zoom Trigger",
+      1914: "Static Camera", 1916: "Offset Trigger", 1931: "End Trigger", 1935: "Time Warp Trigger",
+      2015: "Camera Rotate", 2016: "Camera Guide", 2062: "Edge Trigger", 2067: "Scale Trigger",
+      2069: "Force Block 01", 2900: "Game Rotate", 2999: "Setup MG", 3006: "Area Move",
+      3010: "Area Tint", 3020: "Enter Fade", 3021: "Enter Tint", 3600: "End Trigger",
+      3645: "Force Block 02", 3662: "Link Visible"
+    };
+    return names[id] || `Trigger ${id}`;
+  }
+
+
+  _openEditorGeneralTriggerOptionsPopup(saveObj) {
+    if (!saveObj) return;
+    this._closeEditorObjectOptionsPopup();
+
+    const fields = this._getEditorGeneralTriggerFields(saveObj);
+    const columns = fields.length ? Math.min(4, fields.length) : 1;
+    const rows = Math.max(1, Math.ceil(fields.length / columns));
+    const sw = screenWidth;
+    const sh = screenHeight;
+    const panelW = 980;
+    const panelH = rows * 125 + 235;
+    const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
+    this._editorObjectOptionsPopup = root;
+
+    const blocker = this.add.rectangle(0, 0, sw, sh, 0x000000, 0.45).setOrigin(0).setInteractive();
+    root.add(blocker);
+
+    const inner = this.add.container(sw / 2, sh / 2 + 6);
+    root.add(inner);
+
+    const corner = this.textures.exists("GJ_square01") ? this.textures.get("GJ_square01").source[0].width * 0.325 : 24;
+    inner.add(this._drawScale9(0, 0, panelW, panelH, "GJ_square01", corner, 0xffffff, 1));
+    inner.add(this.add.bitmapText(0, -(panelH / 2) + 42, "bigFont", this._getEditorGeneralTriggerTitle(parseInt(saveObj.id ?? 0, 10)), 32).setOrigin(0.5));
+
+    const focusedInputs = [];
+    const stopInputEvent = (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      event?.stopImmediatePropagation?.();
+    };
+    const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
+
+    let touchToggle = null;
+    let spawnToggle = null;
+    const titleY = -(panelH / 2) + 42;
+    touchToggle = this._makeEditorTriggerToggleRow(inner, -430, titleY, "Touch Trigger",
+      () => this._getEditorTriggerBool(saveObj, 11),
+      () => {
+        blurAll(true);
+        const next = !this._getEditorTriggerBool(saveObj, 11);
+        if (next && this._isEditorTriggerSpawnTriggered(saveObj)) this._setEditorTriggerSpawnTriggered(saveObj, false);
+        this._setEditorTriggerBool(saveObj, 11, next);
+        touchToggle.refresh();
+        spawnToggle.refresh();
+      });
+    spawnToggle = this._makeEditorTriggerToggleRow(inner, 165, titleY, "Spawn Trigger",
+      () => this._isEditorTriggerSpawnTriggered(saveObj),
+      () => {
+        blurAll(true);
+        const next = !this._isEditorTriggerSpawnTriggered(saveObj);
+        if (next && this._getEditorTriggerBool(saveObj, 11)) this._setEditorTriggerBool(saveObj, 11, false);
+        this._setEditorTriggerSpawnTriggered(saveObj, next);
+        touchToggle.refresh();
+        spawnToggle.refresh();
+      });
+
+    const columnXs = columns === 1 ? [0] : columns === 2 ? [-235, 235] : columns === 3 ? [-300, 0, 300] : [-345, -115, 115, 345];
+    const startY = -(panelH / 2) + 165;
+    fields.forEach((spec, index) => {
+      const col = index % columns;
+      const row = Math.floor(index / columns);
+      const x = columnXs[col];
+      const y = startY + row * 125;
+      if (spec.kind === "bool") {
+        this._makeEditorTriggerToggleRow(
+          inner, x - 35, y + 8, spec.label,
+          () => this._getEditorTriggerBool(saveObj, spec.key),
+          () => {
+            blurAll(true);
+            this._setEditorTriggerBool(saveObj, spec.key, !this._getEditorTriggerBool(saveObj, spec.key));
+          }
+        );
+        return;
+      }
+      const decimal = !!spec.decimal;
+      const signed = !!spec.signed;
+      this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+        x, y, label: spec.label,
+        decimal, signed,
+        getValue: () => spec.group
+          ? this._getEditorTriggerTargetGroup(saveObj)
+          : this._getEditorTriggerRawNumber(saveObj, spec.key, 0, decimal),
+        setValue: (value) => spec.group
+          ? this._setEditorTriggerTargetGroup(saveObj, value)
+          : this._setEditorTriggerRawNumber(saveObj, spec.key, value, decimal)
+      });
+    });
+
+    this._editorGroupInputPointerDownHandler = (pointer) => {
+      if (!this._editorObjectOptionsPopup) return;
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.isInside(pointer)) return;
+      focusedInput.blur(true);
+    };
+    this.input.on("pointerdown", this._editorGroupInputPointerDownHandler);
+
+    this._editorObjectOptionsKeyHandler = (event) => {
+      if (!this._editorObjectOptionsPopup) return;
+      if (event.key === "Escape") {
+        const focusedInput = focusedInputs.find(entry => entry.focused());
+        if (focusedInput) focusedInput.cancel();
+        else this._closeEditorObjectOptionsPopup();
+        stopInputEvent(event);
+        return;
+      }
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.handleKey(event)) stopInputEvent(event);
+    };
+    window.addEventListener("keydown", this._editorObjectOptionsKeyHandler);
+
+    for (const input of focusedInputs) input.render?.();
+    this._makeEditorOkButton(inner, 0, (panelH / 2) - 48, "OK", () => {
+      blurAll(true);
+      this._closeEditorObjectOptionsPopup();
+    });
+  }
+
+
   _openEditorComingSoonTriggerPopup(saveObj) {
     this._closeEditorObjectOptionsPopup();
 
@@ -11423,6 +11769,11 @@ LevelEditor.methodNames = [
   "_openEditorItemCompareOptionsPopup",
   "_openEditorItemPersistOptionsPopup",
   "_openEditorTextObjectOptionsPopup",
+  "_getEditorTriggerRawNumber",
+  "_setEditorTriggerRawNumber",
+  "_getEditorGeneralTriggerFields",
+  "_getEditorGeneralTriggerTitle",
+  "_openEditorGeneralTriggerOptionsPopup",
   "_openEditorComingSoonTriggerPopup",
   "_openEditorLevelSettingsPopup",
   "_initEditorPauseMenu",
