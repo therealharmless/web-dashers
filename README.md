@@ -51,6 +51,8 @@
 - **Extra Settings** - You can enable and disable things like Noclip or Show Hitboxes from the settings menu, along with other settings, like the level percentage!
 
 ## Recent Fixes
+- **2.2 Shader Triggers** - The Grayscale, Sepia, Invert, Hue, Edit Color, Radial Blur, Motion Blur and Chromatic Aberration shader triggers now run in play. Each effect fades in or out over its duration with easing and resets when the level restarts. The Shader trigger's Disable All option clears every running effect. The other shader triggers (Shock Wave, Shock Line, Glitch, Chromatic Glitch, Pixelate, Lens Circle, Bulge, Pinch, Split Screen) still do not run.
+- **Touch Trigger Fields** - The Touch trigger now reads its fields from the right keys: Hold (81), Toggle On/Off (82) and Dual (89). Before this fix, a Touch trigger set to On acted as a Hold trigger.
 - **Dash Sideways Spider Section** - The Rotate Gameplay trigger (ID 2900) now runs in play. In Dash near 9%, the spider now moves onto the hanging wall, slides down its side, hops over the spike row and lands on the ball portal platform instead of hitting the wall and dying.
 - **No Stale Cache** - `index.html` now asks the browser not to cache it, and every script and the stylesheet gets a new version stamp on each page load. Open tabs check for a new build and reload by themselves when a fix goes live. To release a change, set a new value in the `wd-build` meta tag in `index.html`.
 - **Camera View on Death** - Fixed the view jumping when the player dies or finishes the level while the camera is zoomed or rotated. The view now stays in place during the death animation and the level complete screen, and it resets cleanly when the level restarts.
@@ -90,8 +92,8 @@
 
 ## Things currently in development:
 - **Level Editor** - We wish to add a fully working level editor, with all of the objects in Geometry Dash to choose from, and more! Currently, the editor is very run down and still needs a big amount of it's features to be added.
-- **All 2.1 Objects and Triggers Working** - In the current state of Web Dashers, you might notice some objects seem to be bugged, such as coloring being incorrect or objects layered in the wrong order. We are getting close with almost all 2.1 objects and levels working properly.
-- **ALL 2.2 Objects and Triggers Working** - We have the textures imported but they are either too small or too large. This isn't a priority but more of a placeholder as of now. Expect over time to see these features slowly be implemented though
+- **All 2.1 Objects and Triggers Working** - In the current state of Web Dashers, you might notice some objects seem to be bugged, such as coloring being incorrect or objects layered in the wrong order. We are getting close with almost all 2.1 objects and levels working properly. All 2.1 triggers (Color, Move, Pulse, Alpha, Toggle, Spawn, Rotate, Scale, Follow, Shake, Animate, Touch, Stop, Count, Instant Count, Collision, Pickup, On Death and Time Warp) run in play now. Small field fixes still arrive from time to time, like the Touch trigger fix in Recent Fixes.
+- **ALL 2.2 Objects and Triggers Working** - Many 2.2 triggers now run in play: Zoom, Rotate, Static, Offset and Edge Camera, Scale, Options, Change Background, Random, Offset, End, Time Warp, Counter Label, Item Edit, Item Compare, Persistent Item, Pickup math, and the Rotate Gameplay (Arrow) trigger for the Dash sideways spider part. The screen shader triggers for Grayscale, Sepia, Invert, Hue, Edit Color, Radial Blur, Motion Blur and Chromatic Aberration run too, and the Shader trigger can clear them all. Still to come: the other shader triggers (Shock Wave, Shock Line, Glitch, Chromatic Glitch, Pixelate, Lens Circle, Bulge, Pinch, Split Screen), the Gradient trigger, the Area and Enter triggers, Advanced Follow, Keyframe Animation, Spawn Particle, Edit Middleground and Link Visible. 2.2 object textures are imported but some are still the wrong size.
 
 ## Running the game locally
 1. Download or clone this repository.
@@ -105,7 +107,7 @@
 ### Come try out the WIP Web Dashers demo at:
 **COMING SOON 👀👀**
 
-<sub> Last updated: 12/21/2026
+<sub> Last updated: 12/22/2026
 
 ---
 > - <sub>Special thanks to all of the people that help the project by contributing, and Please support us by starring the repo, as it helps us out a ton!!<sub>

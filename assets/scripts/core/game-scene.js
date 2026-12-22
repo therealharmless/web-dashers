@@ -515,7 +515,10 @@ class GameScene extends UIScene {
     );
     this._menuOpeningFromBlack = !!returningToMenuOverlay;
     window.kbResetHandlers();
-    this.events.once("shutdown", () => window.kbResetHandlers());
+    this.events.once("shutdown", () => {
+      window.kbResetHandlers();
+      try { if (this.game && this.game.canvas) this.game.canvas.style.filter = ""; } catch (_) {}
+    });
     const returningFromSecretChallenge = window._mainLevelReturnToSelect && window.currentlevel?.[2] === "level_67";
     if (returningFromSecretChallenge) {
       this.game.registry.remove("autoStartGame");
@@ -1727,6 +1730,78 @@ class GameScene extends UIScene {
       st._sidewaysHop = true;
     }
   }
+  _ensureShaderSvg() {
+    if (this._shaderSvg || typeof document === "undefined") return;
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", "0");
+    svg.setAttribute("height", "0");
+    svg.setAttribute("aria-hidden", "true");
+    svg.style.position = "absolute";
+    svg.style.left = "-9999px";
+    svg.style.top = "0";
+    svg.style.width = "0";
+    svg.style.height = "0";
+    const defs = document.createElementNS(ns, "defs");
+    const mk = (tag, attrs) => {
+      const el = document.createElementNS(ns, tag);
+      for (const k in attrs) el.setAttribute(k, attrs[k]);
+      return el;
+    };
+    const edit = mk("filter", { id: "wd-fx-editcolor", "color-interpolation-filters": "sRGB" });
+    const matrix = mk("feColorMatrix", { type: "matrix", values: "1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" });
+    edit.appendChild(matrix);
+    defs.appendChild(edit);
+    const chroma = mk("filter", { id: "wd-fx-chroma", "color-interpolation-filters": "sRGB" });
+    const rMat = mk("feColorMatrix", { in: "SourceGraphic", type: "matrix", values: "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0", result: "wdR" });
+    const rOff = mk("feOffset", { in: "wdR", dx: "0", dy: "0", result: "wdRo" });
+    const gMat = mk("feColorMatrix", { in: "SourceGraphic", type: "matrix", values: "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0", result: "wdG" });
+    const bMat = mk("feColorMatrix", { in: "SourceGraphic", type: "matrix", values: "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0", result: "wdB" });
+    const bOff = mk("feOffset", { in: "wdB", dx: "0", dy: "0", result: "wdBo" });
+    const blend1 = mk("feBlend", { in: "wdRo", in2: "wdG", mode: "screen", result: "wdRG" });
+    const blend2 = mk("feBlend", { in: "wdRG", in2: "wdBo", mode: "screen" });
+    chroma.appendChild(rMat);
+    chroma.appendChild(rOff);
+    chroma.appendChild(gMat);
+    chroma.appendChild(bMat);
+    chroma.appendChild(bOff);
+    chroma.appendChild(blend1);
+    chroma.appendChild(blend2);
+    defs.appendChild(chroma);
+    svg.appendChild(defs);
+    (document.body || document.documentElement).appendChild(svg);
+    this._shaderSvg = svg;
+    this._shaderEditMatrix = matrix;
+    this._shaderChromaR = rOff;
+    this._shaderChromaB = bOff;
+  }
+  _applyShaderFilter() {
+    const canvas = this.game && this.game.canvas;
+    if (!canvas) return;
+    const fx = this._level && this._level._shaderFx;
+    if (!fx || !fx.dirty) return;
+    fx.dirty = false;
+    const filter = this._level.getShaderFilter ? this._level.getShaderFilter() : "";
+    if (!filter) {
+      if (canvas.style.filter) canvas.style.filter = "";
+      return;
+    }
+    this._ensureShaderSvg();
+    if (this._shaderEditMatrix) {
+      this._shaderEditMatrix.setAttribute("values",
+        fx.cr + " 0 0 0 " + fx.br + "  " +
+        "0 " + fx.cg + " 0 0 " + fx.bg + "  " +
+        "0 0 " + fx.cb + " 0 " + fx.bb + "  " +
+        "0 0 0 1 0");
+    }
+    if (this._shaderChromaR) {
+      this._shaderChromaR.setAttribute("dx", fx.chromaX.toFixed(2));
+      this._shaderChromaR.setAttribute("dy", fx.chromaY.toFixed(2));
+      this._shaderChromaB.setAttribute("dx", (-fx.chromaX).toFixed(2));
+      this._shaderChromaB.setAttribute("dy", (-fx.chromaY).toFixed(2));
+    }
+    if (canvas.style.filter !== filter) canvas.style.filter = filter;
+  }
   _resetGameplayState() {
     this._cameraX = -centerX;
     this._cameraY = 0;
@@ -1743,6 +1818,8 @@ class GameScene extends UIScene {
     this._endCamTween = null;
     this._resetCameraTriggerState();
     this._resetGameplayRotationState();
+    this._level?.resetShaderTriggers?.();
+    this._applyShaderFilter();
     this._spaceWasDown = false;
     this._physicsFrame = 0;
     this._pendingMusicOffset = null;
@@ -3502,6 +3579,7 @@ class GameScene extends UIScene {
         }
         this._level.checkMoveTriggers(playerX);
         this._checkGameplayRotateTriggers(playerX);
+        this._level.checkShaderTriggers?.(playerX);
         this._checkCameraTriggers(playerX, this._state.y);
         this._level.checkOptionsTriggers?.(playerX);
         this._level.checkTouchOptionsTriggers?.(playerX, this._state.y);
@@ -3551,6 +3629,8 @@ class GameScene extends UIScene {
         }
         this._level.stepScaleTriggers?.(subStepDelta / 60);
         this._stepCameraTriggers(subStepDelta / 60);
+        this._level.stepShaderTriggers?.(subStepDelta / 60);
+        this._applyShaderFilter();
         this._level.checkStopTriggers?.(playerX);
         if (this._level.checkTouchStopTriggers) {
           this._level.checkTouchStopTriggers(playerX, this._state.y);
