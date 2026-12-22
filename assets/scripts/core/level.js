@@ -893,6 +893,7 @@ window.LevelObject = class LevelObject {
     this._groupScales = {};
     this._zoomTriggers = [];
     this._staticCameraTriggers = [];
+    this._gameplayRotateTriggers = [];
     this._cameraRotateTriggers = [];
     this._cameraEdges = [];
     this._cameraGuides = {};
@@ -3734,6 +3735,25 @@ window.LevelObject = class LevelObject {
       });
     }
 
+    if (levelObj.id === 2900) {
+      const _raw = levelObj._raw || {};
+      this._gameplayRotateTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw[11] ?? _raw["11"] ?? "0") === "1",
+        channel: parseInt(_raw[170] ?? _raw["170"] ?? 0, 10) || 0,
+        arrowDir: parseInt(_raw[167] ?? _raw["167"] ?? 0, 10) || 0,
+        gravityDir: parseInt(_raw[166] ?? _raw["166"] ?? 0, 10) || 0,
+        changeChannel: String(_raw[171] ?? _raw["171"] ?? "0") === "1",
+        channelOnly: String(_raw[172] ?? _raw["172"] ?? "0") === "1",
+        targetChannel: parseInt(_raw[173] ?? _raw["173"] ?? 0, 10) || 0,
+        editVelocity: String(_raw[169] ?? _raw["169"] ?? "0") === "1",
+        velModX: parseFloat(_raw[582] ?? _raw["582"] ?? 1),
+        velModY: parseFloat(_raw[583] ?? _raw["583"] ?? 1)
+      });
+    }
+
     if (levelObj.id === 2015) {
       const _raw = levelObj._raw || {};
       const durationValue = parseFloat(_raw[10] ?? _raw["10"] ?? 0);
@@ -4996,6 +5016,7 @@ window.LevelObject = class LevelObject {
     this._scaleTriggers.sort((a, b) => a.x - b.x);
     this._zoomTriggers.sort((a, b) => a.x - b.x);
     this._staticCameraTriggers.sort((a, b) => a.x - b.x);
+    this._gameplayRotateTriggers.sort((a, b) => a.x - b.x);
     this._cameraRotateTriggers.sort((a, b) => a.x - b.x);
     this._cameraEdges.sort((a, b) => a.x - b.x);
     this._optionsTriggers.sort((a, b) => a.x - b.x);

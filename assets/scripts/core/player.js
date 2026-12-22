@@ -57,6 +57,10 @@ class PlayerState {
     this.ballFallSlowdownFrames = 0;
     this.ballFallSpeed = null;
     this.ballRollSpeedChangedTick = undefined;
+    this._sideways = null;
+    this._sidewayVelX = 0;
+    this._sidewaysGrounded = false;
+    this._sidewaysHop = false;
   }
 }
 
@@ -5274,6 +5278,68 @@ if (this.p.isFlying || this.p.isUfo) {
       }
     }
   }
+  updateSpiderSideways(horizontalDelta, verticalDelta, centerX) {
+    const st = this.p;
+    const sw = st._sideways;
+    if (!sw) return;
+    const playerSize = st.isMini ? 18 : 30;
+    const half = playerSize;
+    const scene = this._scene;
+    let wx = scene?._playerWorldX ?? centerX;
+    // Forward movement follows the arrow direction (up or down the screen).
+    st.y += sw.move === "down" ? -horizontalDelta : horizontalDelta;
+    // Sideways gravity pulls the spider toward a solid face.
+    const gravDir = sw.gravity === "right" ? 1 : -1;
+    const gravAmt = p * 0.6;
+    st._sidewayVelX = this._gdTrunc((st._sidewayVelX || 0) + gravDir * gravAmt * verticalDelta);
+    if (gravDir > 0) {
+      st._sidewayVelX = Math.min(st._sidewayVelX, 30);
+    } else {
+      st._sidewayVelX = Math.max(st._sidewayVelX, -30);
+    }
+    wx += st._sidewayVelX * verticalDelta;
+    st.upKeyPressed = false;
+    st.queuedHold = false;
+    let grounded = false;
+    let dead = false;
+    const touchGap = 0.75;
+    const nearbyObjects = this._gameLayer.getNearbySectionObjects(wx);
+    for (const obj of nearbyObjects) {
+      if (!obj) continue;
+      if (obj.type !== solidType && obj.type !== "solid" && obj.type !== slopeType && obj.type !== "slope") continue;
+      const b = this._getSpiderSearchBounds(obj);
+      const ox = Math.min(wx + half, b.right) - Math.max(wx - half, b.left);
+      const oy = Math.min(st.y + half, b.upper) - Math.max(st.y - half, b.lower);
+      if (oy <= 0 || ox < -touchGap) continue;
+      const faceIsGround = gravDir > 0 ? b.left >= wx - 0.01 : b.right <= wx + 0.01;
+      if (faceIsGround) {
+        if (ox <= half) {
+          wx = gravDir > 0 ? Math.min(wx, b.left - half) : Math.max(wx, b.right + half);
+          st._sidewayVelX = 0;
+          grounded = true;
+          continue;
+        }
+      }
+      if (ox > 0) {
+        dead = true;
+        break;
+      }
+    }
+    if (scene) scene._playerWorldX = wx;
+    if (dead) {
+      if (window.noClip) {
+        st.diedThisFrame = true;
+      } else {
+        this.killPlayer();
+      }
+      return;
+    }
+    st.onGround = false;
+    st.onCeiling = false;
+    st.canJump = false;
+    st.yVelocity = 0;
+    st._sidewaysGrounded = grounded;
+  }
   _isPortalCollisionType(colType) {
     const typeStr = String(colType || "");
     return typeStr.startsWith("portal_") || typeStr === speedType || typeStr === "speed";
@@ -5393,6 +5459,9 @@ if (this.p.isFlying || this.p.isUfo) {
   checkCollisions(_0x2f5078) {
     this.noclipStats.totalFrames++;
     this.p.diedThisFrame = false;
+    if (this.p._sidewaysHop && (this.p.onGround || this.p.onCeiling || !this.p.isSpider)) {
+      this.p._sidewaysHop = false;
+    }
     if (this.p._spiderTeleportNoclipDeathPending) {
       this.p.diedThisFrame = true;
       this.p._spiderTeleportNoclipDeathPending = false;
@@ -6099,6 +6168,7 @@ if (this.p.isFlying || this.p.isUfo) {
             this.p.diedThisFrame = true; 
             continue;
           }
+          if (this.p._sidewaysHop) continue;
           if (_hasCircleHitbox) {
             const _hdx = pieceWidth - gameObj.x;
             const _hdy = playersY - gameObj.y;

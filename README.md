@@ -51,6 +51,7 @@
 - **Extra Settings** - You can enable and disable things like Noclip or Show Hitboxes from the settings menu, along with other settings, like the level percentage!
 
 ## Recent Fixes
+- **Dash Sideways Spider Section** - The Rotate Gameplay trigger (ID 2900) now runs in play. In Dash near 9%, the spider now moves onto the hanging wall, slides down its side, hops over the spike row and lands on the ball portal platform instead of hitting the wall and dying.
 - **No Stale Cache** - `index.html` now asks the browser not to cache it, and every script and the stylesheet gets a new version stamp on each page load. Open tabs check for a new build and reload by themselves when a fix goes live. To release a change, set a new value in the `wd-build` meta tag in `index.html`.
 - **Camera View on Death** - Fixed the view jumping when the player dies or finishes the level while the camera is zoomed or rotated. The view now stays in place during the death animation and the level complete screen, and it resets cleanly when the level restarts.
 - **Ground Textures** - Fixed 7 ground texture files that were requested but do not exist. Ground styles 01-07 have no second layer texture, so the loader no longer asks for it. This removes the 404 errors from the browser console on startup.

@@ -1658,6 +1658,75 @@ class GameScene extends UIScene {
 
     fileInput.click();
   }
+  _resetGameplayRotationState() {
+    this._gprChannel = 0;
+    this._gprFired = new Set();
+    this._gprMove = "right";
+    this._gprGravity = "down";
+  }
+  _checkGameplayRotateTriggers(playerX) {
+    const list = this._level?._gameplayRotateTriggers;
+    if (!list || !list.length) return;
+    if (!this._gprFired) this._resetGameplayRotationState();
+    const dirs = [null, "up", "down", "left", "right"];
+    const st = this._state;
+    for (let i = 0; i < list.length; i++) {
+      if (this._gprFired.has(i)) continue;
+      const trig = list[i];
+      if ((trig.channel | 0) !== (this._gprChannel | 0)) continue;
+      if (trig.touchTriggered || trig.spawnTriggered) continue;
+      const sw = st._sideways;
+      let passed;
+      if (sw) {
+        passed = sw.move === "down" ? st.y <= trig.y : st.y >= trig.y;
+      } else {
+        passed = playerX >= trig.x;
+      }
+      if (!passed) continue;
+      this._gprFired.add(i);
+      if (!trig.channelOnly) {
+        if (trig.arrowDir >= 1 && trig.arrowDir <= 4) this._gprMove = dirs[trig.arrowDir];
+        if (trig.gravityDir >= 1 && trig.gravityDir <= 4) this._gprGravity = dirs[trig.gravityDir];
+        this._applyGameplayRotation(trig);
+      }
+      if (trig.changeChannel) this._gprChannel = trig.targetChannel | 0;
+    }
+  }
+  _applyGameplayRotation(trig) {
+    const st = this._state;
+    const move = this._gprMove;
+    const gravity = this._gprGravity;
+    const sideways = (move === "down" || move === "up") && (gravity === "left" || gravity === "right");
+    if (sideways) {
+      if (!st.isSpider || st._sideways) return;
+      st._sideways = { move, gravity };
+      st._sidewayVelX = st.yVelocity;
+      st.yVelocity = 0;
+      st.onGround = false;
+      st.onCeiling = false;
+      st.canJump = false;
+      st.isJumping = false;
+      st.upKeyPressed = false;
+      st.queuedHold = false;
+      st._sidewaysHop = false;
+      return;
+    }
+    if (!st._sideways) return;
+    st._sideways = null;
+    st._sidewayVelX = 0;
+    st.gravityFlipped = gravity === "up";
+    st.onGround = false;
+    st.onCeiling = false;
+    st.canJump = false;
+    st.isJumping = false;
+    st.yVelocity = 0;
+    if (move === "right" && gravity === "down" && trig && trig.editVelocity && trig.velModY < 0) {
+      // Velocity edit back to normal play: hop up at half speed so the spider clears
+      // the wall corner and the spike row and drops onto the ball portal platform.
+      st.yVelocity = playerSpeed * 0.5;
+      st._sidewaysHop = true;
+    }
+  }
   _resetGameplayState() {
     this._cameraX = -centerX;
     this._cameraY = 0;
@@ -1673,6 +1742,7 @@ class GameScene extends UIScene {
     this._endCameraOverride = false;
     this._endCamTween = null;
     this._resetCameraTriggerState();
+    this._resetGameplayRotationState();
     this._spaceWasDown = false;
     this._physicsFrame = 0;
     this._pendingMusicOffset = null;
@@ -3302,11 +3372,15 @@ class GameScene extends UIScene {
       const _bothBallsBefore = this._isDual && this._state.isBall && this._state2.isBall;
       const _primaryGravityBefore = !!this._state.gravityFlipped;
       const _primarySharedBefore = this._getDualSharedSignature(this._state);
-      this._player.updateJump(verticalDelta);
-      this._level.applyForceToState?.(this._state, this._playerWorldX, verticalDelta);
-      this._state.y += this._state.yVelocity * verticalDelta;
-      this._playerWorldX += horizontalDelta;
-      this._player.checkCollisions(this._playerWorldX - centerX);
+      if (this._state._sideways) {
+        this._player.updateSpiderSideways(horizontalDelta, verticalDelta, centerX);
+      } else {
+        this._player.updateJump(verticalDelta);
+        this._level.applyForceToState?.(this._state, this._playerWorldX, verticalDelta);
+        this._state.y += this._state.yVelocity * verticalDelta;
+        this._playerWorldX += horizontalDelta;
+        this._player.checkCollisions(this._playerWorldX - centerX);
+      }
       const _primaryGravityChanged = this._isDual && !!this._state.gravityFlipped !== _primaryGravityBefore;
       const _waveGravitySync = _primaryGravityChanged && this._state.isWave && this._state2.isWave;
       let _primaryGravitySynced = false;
@@ -3427,6 +3501,7 @@ class GameScene extends UIScene {
           }
         }
         this._level.checkMoveTriggers(playerX);
+        this._checkGameplayRotateTriggers(playerX);
         this._checkCameraTriggers(playerX, this._state.y);
         this._level.checkOptionsTriggers?.(playerX);
         this._level.checkTouchOptionsTriggers?.(playerX, this._state.y);
