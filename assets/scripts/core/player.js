@@ -2565,6 +2565,49 @@ if (this.p.isFlying || this.p.isUfo) {
       }
     }
   }
+  applyCameraTransform(zoom, rotation, cx, cy) {
+    const z = Math.max(0.05, Number(zoom) || 1);
+    const rot = Number(rotation) || 0;
+    if (Math.abs(z - 1) <= 1e-4 && Math.abs(rot) <= 1e-5) return;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    const seen = this._camTransformSeen || (this._camTransformSeen = new Set());
+    seen.clear();
+    const applySprite = (spr) => {
+      if (!spr || !spr.visible || seen.has(spr)) return;
+      seen.add(spr);
+      const dx = (spr.x - cx) * z;
+      const dy = (spr.y - cy) * z;
+      spr.x = cx + dx * cos - dy * sin;
+      spr.y = cy + dx * sin + dy * cos;
+      spr.rotation += rot;
+      spr.scaleX *= z;
+      spr.scaleY *= z;
+    };
+    const lists = [
+      this._allLayers,
+      this._shipLayers,
+      this._birdLayers,
+      this._robotLayers,
+      this._spiderLayers,
+      this._swingLayers,
+      this._ballLayers,
+      this._waveLayers,
+      this._playerLayers
+    ];
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (!item) continue;
+        applySprite(item.sprite || item);
+        if (item.glow && item.glow !== item) applySprite(item.glow.sprite || item.glow);
+        if (item.extra && item.extra !== item) applySprite(item.extra.sprite || item.extra);
+      }
+    }
+    applySprite(this._dashAnimationSprite);
+    applySprite(this._shipFireSprite);
+    applySprite(this._robotJumpFlameSprite);
+  }
   _setGamemodeFlyBounds(...args) {
     if (this._scene?._isDual) return;
     this._gameLayer.setFlyMode(...args);

@@ -886,6 +886,26 @@ window.LevelObject = class LevelObject {
     this._rotateTriggers = [];
     this._rotateTriggerIdx = 0;
     this._activeRotateTweens = [];
+    this._scaleTriggers = [];
+    this._scaleTriggerIdx = 0;
+    this._activeScaleTweens = [];
+    this._touchScaleTriggerActivated = new Set();
+    this._groupScales = {};
+    this._zoomTriggers = [];
+    this._staticCameraTriggers = [];
+    this._cameraRotateTriggers = [];
+    this._cameraEdges = [];
+    this._cameraGuides = {};
+    this._optionsTriggers = [];
+    this._optionsTriggerIdx = 0;
+    this._touchOptionsTriggerActivated = new Set();
+    this.player1ControlsDisabled = false;
+    this.player2ControlsDisabled = false;
+    this._bgTriggers = [];
+    this._bgTriggerIdx = 0;
+    this._touchBgTriggerActivated = new Set();
+    this.pendingBgId = null;
+    this._forceBlocks = [];
     this._stopTriggers = [];
     this._stopTriggerIdx = 0;
     this._touchStopTriggerActivated = new Set();
@@ -3674,6 +3694,172 @@ window.LevelObject = class LevelObject {
       });
     }
 
+    if (levelObj.id === 1913) {
+      const _raw = levelObj._raw || {};
+      const zoomValue = parseFloat(_raw[371] ?? _raw["371"] ?? 1);
+      const durationValue = parseFloat(_raw[10] ?? _raw["10"] ?? 0);
+      this._zoomTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw[11] ?? _raw["11"] ?? "0") === "1",
+        zoom: Number.isFinite(zoomValue) && zoomValue > 0 ? zoomValue : 1,
+        duration: Number.isFinite(durationValue) ? Math.max(0, durationValue) : 0,
+        easingType: parseInt(_raw[30] ?? _raw["30"] ?? 0, 10) || 0,
+        easingRate: parseFloat(_raw[85] ?? _raw["85"] ?? 2) || 2
+      });
+    }
+
+    if (levelObj.id === 1914) {
+      const _raw = levelObj._raw || {};
+      const durationValue = parseFloat(_raw[10] ?? _raw["10"] ?? 0);
+      const exitStatic = String(_raw[110] ?? _raw["110"] ?? "0") === "1";
+      const exitInstant = String(_raw[465] ?? _raw["465"] ?? "0") === "1";
+      this._staticCameraTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw[11] ?? _raw["11"] ?? "0") === "1",
+        targetGroup: parseInt(_raw[71] ?? _raw["71"] ?? 0, 10) || 0,
+        axis: parseInt(_raw[101] ?? _raw["101"] ?? 0, 10) || 0,
+        duration: Number.isFinite(durationValue) ? durationValue : 0,
+        easingType: parseInt(_raw[30] ?? _raw["30"] ?? 0, 10) || 0,
+        easingRate: parseFloat(_raw[85] ?? _raw["85"] ?? 2) || 2,
+        exitStatic: exitStatic || exitInstant,
+        exitInstant,
+        follow: String(_raw[212] ?? _raw["212"] ?? "0") === "1",
+        followEasing: parseFloat(_raw[213] ?? _raw["213"] ?? 2) || 2,
+        smoothVelocity: String(_raw[453] ?? _raw["453"] ?? "0") === "1",
+        smoothModifier: parseFloat(_raw[454] ?? _raw["454"] ?? 1) || 1
+      });
+    }
+
+    if (levelObj.id === 2015) {
+      const _raw = levelObj._raw || {};
+      const durationValue = parseFloat(_raw[10] ?? _raw["10"] ?? 0);
+      this._cameraRotateTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw[11] ?? _raw["11"] ?? "0") === "1",
+        degrees: parseFloat(_raw[68] ?? _raw["68"] ?? 0) || 0,
+        add: String(_raw[70] ?? _raw["70"] ?? "0") === "1",
+        snap360: String(_raw[394] ?? _raw["394"] ?? "0") === "1",
+        duration: Number.isFinite(durationValue) ? Math.max(0, durationValue) : 0,
+        easingType: parseInt(_raw[30] ?? _raw["30"] ?? 0, 10) || 0,
+        easingRate: parseFloat(_raw[85] ?? _raw["85"] ?? 2) || 2
+      });
+    }
+
+    if (levelObj.id === 2016) {
+      const _raw = levelObj._raw || {};
+      const guide = {
+        x: levelObj.x * 2 + (parseFloat(_raw[28] ?? _raw["28"] ?? 0) || 0) * 2,
+        baseY: b(levelObj.y * 2) - (parseFloat(_raw[29] ?? _raw["29"] ?? 0) || 0) * 2,
+        zoom: parseFloat(_raw[371] ?? _raw["371"] ?? 1) || 1,
+        previewOpacity: parseFloat(_raw[506] ?? _raw["506"] ?? 0) || 0
+      };
+      for (const gid of triggerBase.groups || []) {
+        if (gid > 0) this._cameraGuides[gid] = { ...guide };
+      }
+    }
+
+    if (levelObj.id === 2062) {
+      const _raw = levelObj._raw || {};
+      this._cameraEdges.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        baseY: b(levelObj.y * 2),
+        touchTriggered: String(_raw[11] ?? _raw["11"] ?? "0") === "1",
+        targetGroup: parseInt(_raw[51] ?? _raw["51"] ?? 0, 10) || 0,
+        edge: parseInt(_raw[164] ?? _raw["164"] ?? 0, 10) || 0,
+        easingType: parseInt(_raw[30] ?? _raw["30"] ?? 0, 10) || 0,
+        easingRate: parseFloat(_raw[85] ?? _raw["85"] ?? 2) || 2
+      });
+    }
+
+    if (levelObj.id === 2067) {
+      const _raw = levelObj._raw || {};
+      let scaleXValue = parseFloat(_raw[150] ?? _raw["150"] ?? 1);
+      let scaleYValue = parseFloat(_raw[151] ?? _raw["151"] ?? 1);
+      scaleXValue = Number.isFinite(scaleXValue) && scaleXValue !== 0 ? scaleXValue : 1;
+      scaleYValue = Number.isFinite(scaleYValue) && scaleYValue !== 0 ? scaleYValue : 1;
+      if (String(_raw[153] ?? _raw["153"] ?? "0") === "1") scaleXValue = 1 / scaleXValue;
+      if (String(_raw[154] ?? _raw["154"] ?? "0") === "1") scaleYValue = 1 / scaleYValue;
+      const durationValue = parseFloat(_raw[10] ?? _raw["10"] ?? 0);
+      this._scaleTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw[11] ?? _raw["11"] ?? "0") === "1",
+        targetGroup: parseInt(_raw[51] ?? _raw["51"] ?? 0, 10) || 0,
+        centerGroup: parseInt(_raw[71] ?? _raw["71"] ?? 0, 10) || 0,
+        duration: Number.isFinite(durationValue) ? Math.max(0, durationValue) : 0,
+        easingType: parseInt(_raw[30] ?? _raw["30"] ?? 0, 10) || 0,
+        easingRate: parseFloat(_raw[85] ?? _raw["85"] ?? 2) || 2,
+        scaleX: scaleXValue,
+        scaleY: scaleYValue,
+        relativeScale: String(_raw[577] ?? _raw["577"] ?? "0") === "1"
+      });
+    }
+
+    if (levelObj.id === 2899) {
+      const _raw = levelObj._raw || {};
+      const p1 = parseInt(_raw[165] ?? _raw["165"] ?? 0, 10) || 0;
+      const p2 = parseInt(_raw[199] ?? _raw["199"] ?? 0, 10) || 0;
+      const hideGround = parseInt(_raw[161] ?? _raw["161"] ?? 0, 10) || 0;
+      this._optionsTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw[11] ?? _raw["11"] ?? "0") === "1",
+        p1,
+        p2,
+        hideGround
+      });
+    }
+
+    if (levelObj.id === 3029) {
+      const _raw = levelObj._raw || {};
+      this._bgTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw[11] ?? _raw["11"] ?? "0") === "1",
+        bgId: parseInt(_raw[533] ?? _raw["533"] ?? 0, 10) || 0
+      });
+    }
+
+    if (levelObj.id === 2069 || levelObj.id === 3645) {
+      const _raw = levelObj._raw || {};
+      const isCircle = levelObj.id === 3645;
+      let blockScaleX = parseFloat(_raw[128] ?? _raw["128"] ?? 1);
+      let blockScaleY = parseFloat(_raw[129] ?? _raw["129"] ?? 1);
+      if (!Number.isFinite(blockScaleX) || blockScaleX === 0) blockScaleX = Number(levelObj.scale) || 1;
+      if (!Number.isFinite(blockScaleY) || blockScaleY === 0) blockScaleY = Number(levelObj.scale) || 1;
+      this._forceBlocks.push({
+        ...triggerBase,
+        id: levelObj.id,
+        x: levelObj.x * 2,
+        worldY: levelObj.y * 2,
+        baseY: b(levelObj.y * 2),
+        rotation: Number.isFinite(Number(levelObj.rot)) ? Number(levelObj.rot) : (parseFloat(_raw[6] ?? _raw["6"] ?? 0) || 0),
+        flipX: String(_raw[4] ?? _raw["4"] ?? "0") === "1",
+        flipY: String(_raw[5] ?? _raw["5"] ?? "0") === "1",
+        scaleX: Math.abs(blockScaleX),
+        scaleY: Math.abs(blockScaleY),
+        force: parseFloat(_raw[149] ?? _raw["149"] ?? 0) || 0,
+        relative: String(_raw[528] ?? _raw["528"] ?? "0") === "1",
+        minForce: parseFloat(_raw[526] ?? _raw["526"] ?? 0) || 0,
+        maxForce: parseFloat(_raw[527] ?? _raw["527"] ?? 0) || 0,
+        range: String(_raw[529] ?? _raw["529"] ?? "0") === "1",
+        forceId: parseInt(_raw[530] ?? _raw["530"] ?? 0, 10) || 0,
+        circle: isCircle,
+        radius: isCircle ? 30 * ((Math.abs(blockScaleX) + Math.abs(blockScaleY)) / 2) : 0
+      });
+    }
+
     if ([31, 34].includes(levelObj.id)) {
       this._startPositions.push({
         x: 2 * levelObj.x,
@@ -4807,6 +4993,13 @@ window.LevelObject = class LevelObject {
     this._randomTriggers.sort((a, b) => a.x - b.x);
     this._offsetTriggers.sort((a, b) => a.x - b.x);
     this._endTriggers.sort((a, b) => a.x - b.x);
+    this._scaleTriggers.sort((a, b) => a.x - b.x);
+    this._zoomTriggers.sort((a, b) => a.x - b.x);
+    this._staticCameraTriggers.sort((a, b) => a.x - b.x);
+    this._cameraRotateTriggers.sort((a, b) => a.x - b.x);
+    this._cameraEdges.sort((a, b) => a.x - b.x);
+    this._optionsTriggers.sort((a, b) => a.x - b.x);
+    this._bgTriggers.sort((a, b) => a.x - b.x);
     this._pulseTriggers.sort((a, b) => a.x - b.x);
     this._collisionTriggers.sort((a, b) => a.x - b.x);
     this._buildTouchColorTriggers();
@@ -5316,11 +5509,11 @@ window.LevelObject = class LevelObject {
     index.first = first; index.last = last;
     return result;
   }
-  _cullEmitters(cameraX) {
+  _cullEmitters(cameraX, viewWidth = screenWidth) {
     const emitters = this._cullableEmitters;
     if (!emitters || !emitters.length) return;
     const minX = cameraX - 400;
-    const maxX = cameraX + screenWidth + 400;
+    const maxX = cameraX + viewWidth + 400;
     const prev = this._dashEmitterRange;
     const candidates = (!window.isEditor && prev && prev.list === emitters && prev.length === emitters.length) ? this._superCoolOptimizer(emitters, Math.min(minX, prev.minX), Math.max(maxX, prev.maxX)) : emitters;
     this._dashEmitterRange = {list:emitters, length:emitters.length, minX, maxX};
@@ -5360,10 +5553,10 @@ window.LevelObject = class LevelObject {
       }
     }
   }
-  updateVisibility(_0xa5f1e1) {
+  updateVisibility(_0xa5f1e1, viewWidth = screenWidth) {
     if (window.isEditor) { this._dashVisualIndex = null; this._dashEmitterRange = null; }
     this.updateTriggerEditorVisuals();
-    this._cullEmitters(_0xa5f1e1);
+    this._cullEmitters(_0xa5f1e1, viewWidth);
     this._updateCoinParticleEmitters();
     if (!window.enableLDM) this._dashLdmTargets = null;
     if (window.enableLDM) {
@@ -5406,14 +5599,14 @@ window.LevelObject = class LevelObject {
     let particleScale, sliderHeight;
     if (cd === 3) {
       particleScale = Math.max(0, Math.floor((_0xa5f1e1 - 200) / 400));
-      sliderHeight = Math.min(_0x1dce22, Math.floor((_0xa5f1e1 + screenWidth + 200) / 400));
+      sliderHeight = Math.min(_0x1dce22, Math.floor((_0xa5f1e1 + viewWidth + 200) / 400));
     } else if (cd === 0) {
       particleScale = _0x1dce22 + 1;
       sliderHeight = -1;
     } else {
       const margin = cd === 2 ? 100 : 0;
       particleScale = Math.max(0, Math.floor((_0xa5f1e1 - margin) / 400));
-      sliderHeight = Math.min(_0x1dce22, Math.floor((_0xa5f1e1 + screenWidth + margin) / 400));
+      sliderHeight = Math.min(_0x1dce22, Math.floor((_0xa5f1e1 + viewWidth + margin) / 400));
     }
     const _0x1800fc = this._visMinSec;
     const _0xc31046 = this._visMaxSec;
@@ -5652,7 +5845,7 @@ window.LevelObject = class LevelObject {
       const key = ids.join(",");
       let combo = byKey.get(key);
       if (!combo) {
-        combo = { ids, sprites: [], colliders: [], steps: [], mx: 0, my: 0, spin: false, rotAdd: 0, rotAddDeg: 0 };
+        combo = { ids, sprites: [], colliders: [], steps: [], scaleSteps: [], mx: 0, my: 0, spin: false, rotAdd: 0, rotAddDeg: 0, scaleX: 1, scaleY: 1 };
         byKey.set(key, combo);
         combos.push(combo);
       }
@@ -5706,19 +5899,37 @@ window.LevelObject = class LevelObject {
     const ids = combo.ids;
     const offsets = this._groupOffsets;
     const rotations = this._groupRotations;
+    const scales = this._groupScales;
     const steps = combo.steps;
+    const scaleSteps = combo.scaleSteps;
     steps.length = 0;
+    scaleSteps.length = 0;
     let mx = 0;
     let my = 0;
     let rotAdd = 0;
     let rotAddDeg = 0;
     let spin = false;
+    let scaleX = 1;
+    let scaleY = 1;
     for (let i = 0; i < ids.length; i++) {
       const gid = ids[i];
       const off = offsets ? offsets[gid] : null;
       if (off) {
         mx += Number(off.x) || 0;
         my += Number(off.y) || 0;
+      }
+      const sc = scales ? scales[gid] : null;
+      if (sc) {
+        const scx = Number.isFinite(sc.sx) ? sc.sx : 1;
+        const scy = Number.isFinite(sc.sy) ? sc.sy : 1;
+        if (scx !== 1 || scy !== 1) {
+          scaleX *= scx;
+          scaleY *= scy;
+          if (Number(sc.centerGroupId) > 0) {
+            const center = this._getGroupCenter(sc.centerGroupId);
+            scaleSteps.push(center.cx, center.cy, scx, scy);
+          }
+        }
       }
       const rot = rotations ? rotations[gid] : null;
       if (!rot || rot.totalRad === 0) continue;
@@ -5737,6 +5948,8 @@ window.LevelObject = class LevelObject {
     combo.spin = spin;
     combo.rotAdd = rotAdd;
     combo.rotAddDeg = rotAddDeg;
+    combo.scaleX = scaleX;
+    combo.scaleY = scaleY;
   }
 
   _moveComboSprites(combo) {
@@ -5749,6 +5962,10 @@ window.LevelObject = class LevelObject {
     const sinD = spin ? Math.sin(rotAdd) : 0;
     const mx = combo.mx;
     const my = combo.my;
+    const scaleSteps = combo.scaleSteps || [];
+    const scaleStepEnd = scaleSteps.length;
+    const scaleX = combo.scaleX ?? 1;
+    const scaleY = combo.scaleY ?? 1;
     for (let i = 0; i < list.length; i++) {
       const spr = list[i];
       if (!spr || !spr.active) continue;
@@ -5756,6 +5973,12 @@ window.LevelObject = class LevelObject {
       const startY = spr._eeInitialBaseY !== undefined ? spr._eeInitialBaseY : (spr._origBaseY ?? spr.y);
       let finalX = startX + mx;
       let finalY = startY + my;
+      for (let k = 0; k < scaleStepEnd; k += 4) {
+        const dx = finalX - scaleSteps[k];
+        const dy = finalY - scaleSteps[k + 1];
+        finalX = scaleSteps[k] + dx * scaleSteps[k + 2];
+        finalY = scaleSteps[k + 1] + dy * scaleSteps[k + 3];
+      }
       for (let k = 0; k < stepEnd; k += 5) {
         const dx = finalX - steps[k];
         const dy = finalY - steps[k + 1];
@@ -5773,6 +5996,18 @@ window.LevelObject = class LevelObject {
         spr.x = finalX + visX;
         spr.y = finalY + visY;
         if (spin) spr.rotation = (spr._eeInitialRotationRad !== undefined ? spr._eeInitialRotationRad : 0) + rotAdd;
+        if (spr._eeInitialScaleX === undefined) {
+          spr._eeInitialScaleX = spr.scaleX;
+          spr._eeInitialScaleY = spr.scaleY;
+        }
+        if (scaleX !== 1 || scaleY !== 1 || spr.scaleX !== spr._eeInitialScaleX || spr.scaleY !== spr._eeInitialScaleY) {
+          const nextScaleX = spr._eeInitialScaleX * scaleX;
+          const nextScaleY = spr._eeInitialScaleY * scaleY;
+          if (spr.scaleX !== nextScaleX || spr.scaleY !== nextScaleY) {
+            if (typeof spr.setScale === "function") spr.setScale(nextScaleX, nextScaleY);
+            else { spr.scaleX = nextScaleX; spr.scaleY = nextScaleY; }
+          }
+        }
       }
       spr._eeWorldX = finalX;
       spr._eeBaseY = finalY;
@@ -5789,6 +6024,10 @@ window.LevelObject = class LevelObject {
     const spin = combo.spin;
     const mx = combo.mx;
     const my = combo.my;
+    const scaleSteps = combo.scaleSteps || [];
+    const scaleStepEnd = scaleSteps.length;
+    const scaleX = combo.scaleX ?? 1;
+    const scaleY = combo.scaleY ?? 1;
     const flipped = this._comboColliderSteps || (this._comboColliderSteps = []);
     flipped.length = 0;
     for (let k = 0; k < stepEnd; k += 5) {
@@ -5802,6 +6041,13 @@ window.LevelObject = class LevelObject {
       const startY = col._eeInitialBaseY !== undefined ? col._eeInitialBaseY : (col._origBaseY ?? col.y);
       let finalX = startX + mx;
       let finalY = startY - my;
+      for (let k = 0; k < scaleStepEnd; k += 4) {
+        const centerY = this._screenYToCollisionY(scaleSteps[k + 1]);
+        const dx = finalX - scaleSteps[k];
+        const dy = finalY - centerY;
+        finalX = scaleSteps[k] + dx * scaleSteps[k + 2];
+        finalY = centerY + dy * scaleSteps[k + 3];
+      }
       for (let k = 0; k < flippedEnd; k += 4) {
         const dx = finalX - flipped[k];
         const dy = finalY - flipped[k + 1];
@@ -5812,6 +6058,14 @@ window.LevelObject = class LevelObject {
       col.y = finalY;
       col._baseX = finalX;
       col._baseY = finalY;
+      if (col._eeInitialW === undefined) {
+        col._eeInitialW = col.w;
+        col._eeInitialH = col.h;
+      }
+      if (scaleX !== 1 || scaleY !== 1 || col.w !== col._eeInitialW || col.h !== col._eeInitialH) {
+        col.w = col._eeInitialW * scaleX;
+        col.h = col._eeInitialH * scaleY;
+      }
       if (spin) {
         const rotDeg = (col._eeInitialRotationDegrees !== undefined ? col._eeInitialRotationDegrees : 0) + combo.rotAddDeg;
         col.rotationDegrees = rotDeg;
@@ -5875,6 +6129,35 @@ window.LevelObject = class LevelObject {
     const center = n > 0 ? { cx: cx / n, cy: cy / n } : { cx: 0, cy: 0 };
     if (cache) cache.set(groupId, center);
     return center;
+  }
+
+  _getCameraGroupCenter(groupId) {
+    const gid = Number(groupId);
+    if (!Number.isFinite(gid) || gid <= 0) return null;
+    const guide = this._cameraGuides && this._cameraGuides[gid];
+    if (guide) return { x: guide.x, baseY: guide.baseY };
+    const sprites = this._getUniqueGroupSprites(gid);
+    let cx = 0, cy = 0, n = 0;
+    for (const spr of sprites) {
+      if (!spr || !spr.active) continue;
+      const off = this._getCombinedGroupOffset(spr, this._groupOffsetScratch || (this._groupOffsetScratch = { x: 0, y: 0 }));
+      cx += (spr._eeInitialWorldX !== undefined ? spr._eeInitialWorldX : (spr._eeWorldX ?? spr.x)) + off.x;
+      cy += (spr._eeInitialBaseY !== undefined ? spr._eeInitialBaseY : (spr._eeBaseY ?? spr.y)) + off.y;
+      n++;
+    }
+    if (n > 0) return { x: cx / n, baseY: cy / n };
+    const cols = this._getUniqueGroupColliders(gid);
+    if (cols && cols.length) {
+      let sx = 0, sy = 0, m = 0;
+      for (const col of cols) {
+        if (!col) continue;
+        sx += col.x;
+        sy += col.y;
+        m++;
+      }
+      if (m > 0) return { x: sx / m, baseY: b(sy / m) };
+    }
+    return null;
   }
 
   _applyGroupedSpriteTransform(spr) {
@@ -6135,6 +6418,7 @@ window.LevelObject = class LevelObject {
     this._touchMoveTriggerActivated = new Set();
     this._groupOffsets = {};
     this._groupRotations = {};
+    this._groupScales = {};
 
     const seenSprites = new Set();
     for (const gid in this._groupSprites) {
@@ -6151,6 +6435,10 @@ window.LevelObject = class LevelObject {
         spr.y = baseY + (spr._eeVisOffY || 0);
         spr._eeWorldX = baseX;
         spr._eeBaseY = baseY;
+        if (spr._eeInitialScaleX !== undefined) {
+          spr.scaleX = spr._eeInitialScaleX;
+          spr.scaleY = spr._eeInitialScaleY;
+        }
         this._refreshSpriteSection(spr);
       }
     }
@@ -6170,8 +6458,199 @@ window.LevelObject = class LevelObject {
         col.y = baseY;
         col._baseX = baseX;
         col._baseY = baseY;
+        if (col._eeInitialW !== undefined) {
+          col.w = col._eeInitialW;
+          col.h = col._eeInitialH;
+        }
         this._refreshCollisionSection(col);
       }
+    }
+  }
+
+  _startScaleTriggerTween(trig) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid)) return;
+    const targetGroup = parseInt(trig.targetGroup ?? 0, 10);
+    if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
+    let state = this._groupScales[targetGroup];
+    if (!state) state = this._groupScales[targetGroup] = { sx: 1, sy: 1, centerGroupId: trig.centerGroup || 0 };
+    const startSx = Number.isFinite(state.sx) ? state.sx : 1;
+    const startSy = Number.isFinite(state.sy) ? state.sy : 1;
+    const fx = Number.isFinite(trig.scaleX) ? trig.scaleX : 1;
+    const fy = Number.isFinite(trig.scaleY) ? trig.scaleY : 1;
+    let targetSx, targetSy;
+    if (trig.relativeScale) {
+      targetSx = startSx + (fx - 1);
+      targetSy = startSy + (fy - 1);
+    } else {
+      targetSx = startSx * fx;
+      targetSy = startSy * fy;
+    }
+    state.centerGroupId = trig.centerGroup || state.centerGroupId || 0;
+    this._activeScaleTweens.push({
+      trig,
+      elapsed: 0,
+      prevProgress: 0,
+      startSx,
+      startSy,
+      targetSx,
+      targetSy
+    });
+  }
+
+  checkScaleTriggers(playerX) {
+    while (this._scaleTriggerIdx < this._scaleTriggers.length) {
+      const trig = this._scaleTriggers[this._scaleTriggerIdx];
+      if (trig.x > playerX) break;
+      this._scaleTriggerIdx++;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._startScaleTriggerTween(trig);
+    }
+  }
+
+  checkTouchScaleTriggers(playerX, playerY) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchScaleTriggerActivated ||= new Set();
+    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
+    const halfHitbox = 30 + playerHalfSize;
+    for (const trig of this._scaleTriggers) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
+      if (this._touchScaleTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchScaleTriggerActivated.add(uid);
+        this._startScaleTriggerTween(trig);
+      }
+    }
+  }
+
+  stepScaleTriggers(dt) {
+    const dirtyGroups = this._getDirtyGroupSet();
+    let i = 0;
+    while (i < this._activeScaleTweens.length) {
+      const anim = this._activeScaleTweens[i];
+      const { trig } = anim;
+      const targetGroup = trig.targetGroup;
+      const dur = trig.duration > 0 ? trig.duration : 0;
+      anim.elapsed += dt;
+      const progress = dur > 0 ? Math.min(anim.elapsed / dur, 1) : 1;
+      const eased = Easing.sample(trig.easingType, trig.easingRate, progress);
+      const state = this._groupScales[targetGroup] || (this._groupScales[targetGroup] = { sx: 1, sy: 1, centerGroupId: trig.centerGroup || 0 });
+      state.sx = anim.startSx + (anim.targetSx - anim.startSx) * eased;
+      state.sy = anim.startSy + (anim.targetSy - anim.startSy) * eased;
+      if (trig.centerGroup) state.centerGroupId = trig.centerGroup;
+      dirtyGroups.add(targetGroup);
+      if (progress >= 1) {
+        this._activeScaleTweens.splice(i, 1);
+      } else {
+        i++;
+      }
+    }
+    this._applyGroupTransforms(dirtyGroups);
+  }
+
+  resetScaleTriggers() {
+    this._scaleTriggerIdx = 0;
+    this._activeScaleTweens = [];
+    this._touchScaleTriggerActivated = new Set();
+    this._groupScales = {};
+  }
+
+  resetOptionsTriggers() {
+    this._optionsTriggerIdx = 0;
+    this._touchOptionsTriggerActivated = new Set();
+    this.player1ControlsDisabled = false;
+    this.player2ControlsDisabled = false;
+  }
+
+  resetBgTriggers() {
+    this._bgTriggerIdx = 0;
+    this._touchBgTriggerActivated = new Set();
+    this.pendingBgId = null;
+  }
+
+  _executeOptionsTrigger(trig) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    if (trig.p1) this.player1ControlsDisabled = trig.p1 < 0;
+    if (trig.p2) this.player2ControlsDisabled = trig.p2 < 0;
+  }
+
+  checkOptionsTriggers(playerX) {
+    while (this._optionsTriggerIdx < this._optionsTriggers.length) {
+      const trig = this._optionsTriggers[this._optionsTriggerIdx];
+      if (trig.x > playerX) break;
+      this._optionsTriggerIdx++;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._executeOptionsTrigger(trig);
+    }
+  }
+
+  checkTouchOptionsTriggers(playerX, playerY) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchOptionsTriggerActivated ||= new Set();
+    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
+    const halfHitbox = 30 + playerHalfSize;
+    for (const trig of this._optionsTriggers) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y}`;
+      if (this._touchOptionsTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchOptionsTriggerActivated.add(uid);
+        this._executeOptionsTrigger(trig);
+      }
+    }
+  }
+
+  checkBgTriggers(playerX) {
+    while (this._bgTriggerIdx < this._bgTriggers.length) {
+      const trig = this._bgTriggers[this._bgTriggerIdx];
+      if (trig.x > playerX) break;
+      this._bgTriggerIdx++;
+      if (!trig.touchTriggered && !trig.spawnTriggered && trig.bgId > 0) this.pendingBgId = trig.bgId;
+    }
+  }
+
+  applyForceToState(state, playerWorldX, verticalDelta) {
+    if (!state || state.isDead || !this._forceBlocks || !this._forceBlocks.length) return;
+    const px = Number(playerWorldX) || 0;
+    const py = Number(state.y) || 0;
+    const dtScale = Number(verticalDelta) || 0;
+    if (!(dtScale > 0)) return;
+    const playerHalf = state.isMini ? 18 : 30;
+    for (let i = 0; i < this._forceBlocks.length; i++) {
+      const fb = this._forceBlocks[i];
+      if (!fb || !fb.force) continue;
+      if (fb.circle) {
+        const radius = fb.radius || 30;
+        if (Math.abs(px - fb.x) > radius + 40) continue;
+        const dx = px - fb.x;
+        const dy = py - fb.worldY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > radius) continue;
+        let dirX = dist > 0.001 ? dx / dist : 0;
+        let dirY = dist > 0.001 ? dy / dist : 1;
+        const rotNorm = ((Number(fb.rotation) || 0) % 360 + 360) % 360;
+        if (rotNorm >= 90 && rotNorm <= 270) { dirX = -dirX; dirY = -dirY; }
+        let strength = fb.force;
+        if (fb.range) strength *= Math.max(0.1, 1 - 0.5 * (dist / radius));
+        if (fb.maxForce > 0) strength = Math.min(strength, fb.maxForce);
+        if (fb.minForce > 0 && strength < fb.minForce) strength = fb.minForce;
+        state.yVelocity += dirY * strength * dtScale;
+      } else {
+        const halfW = 30 * (fb.scaleX || 1) + playerHalf;
+        const halfH = 30 * (fb.scaleY || 1) + playerHalf;
+        if (Math.abs(px - fb.x) > halfW || Math.abs(py - fb.worldY) > halfH) continue;
+        const rad = (Number(fb.rotation) || 0) * Math.PI / 180;
+        let dirX = Math.sin(rad);
+        let dirY = Math.cos(rad);
+        if (fb.flipX) dirX = -dirX;
+        if (fb.flipY) dirY = -dirY;
+        let strength = fb.force;
+        if (fb.maxForce > 0) strength = Math.min(strength, fb.maxForce);
+        if (fb.minForce > 0 && Math.abs(strength) < fb.minForce) strength = Math.sign(strength) * fb.minForce;
+        state.yVelocity += dirY * strength * dtScale;
+      }
+      if (state.yVelocity > 40) state.yVelocity = 40;
+      else if (state.yVelocity < -40) state.yVelocity = -40;
     }
   }
 
@@ -6288,6 +6767,7 @@ window.LevelObject = class LevelObject {
     for (const trig of spawnMatches(this._moveTriggers)) this._startMoveTriggerTween(trig);
     for (const trig of spawnMatches(this._alphaTriggers)) this._startAlphaTriggerTween(trig);
     for (const trig of spawnMatches(this._rotateTriggers)) this._startRotateTriggerTween(trig);
+    for (const trig of spawnMatches(this._scaleTriggers || [])) this._startScaleTriggerTween(trig);
     for (const trig of spawnMatches(this._stopTriggers)) this._executeStopTrigger(trig);
     for (const trig of spawnMatches(this._followPlayerYTriggers)) this._startFollowPlayerYTween(trig);
     for (const trig of spawnMatches(this._followTriggers)) this._startFollowTriggerTween(trig);
@@ -6528,6 +7008,7 @@ window.LevelObject = class LevelObject {
 
     this._activeMoveTweens = this._activeMoveTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
     this._activeRotateTweens = this._activeRotateTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
+    this._activeScaleTweens = this._activeScaleTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
     this._activeFollowPlayerYTweens = this._activeFollowPlayerYTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
     this._activeFollowTweens = this._activeFollowTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
   }
@@ -8308,10 +8789,25 @@ window.LevelObject = class LevelObject {
     const baseX = baseUniform > 0 ? baseUniform : (spr._eeObjScaleX ?? 1);
     const baseY = baseUniform > 0 ? baseUniform : (spr._eeObjScaleY ?? 1);
     const pulse = spr._eePulseMult || 1;
+    const gs = this._getGroupScaleForSprite(spr);
     spr._eeEffectMult = multiplier;
-    const targetX = baseX * multiplier * pulse;
-    const targetY = baseY * multiplier * pulse;
+    const targetX = baseX * multiplier * pulse * gs.x;
+    const targetY = baseY * multiplier * pulse * gs.y;
     if (spr.scaleX !== targetX || spr.scaleY !== targetY) spr.setScale(targetX, targetY);
+  }
+  _getGroupScaleForSprite(spr) {
+    const groups = spr && spr._eeGroups;
+    const scales = this._groupScales;
+    let sx = 1, sy = 1;
+    if (groups && groups.length && scales) {
+      for (let i = 0; i < groups.length; i++) {
+        const sc = scales[groups[i]];
+        if (!sc) continue;
+        if (Number.isFinite(sc.sx)) sx *= sc.sx;
+        if (Number.isFinite(sc.sy)) sy *= sc.sy;
+      }
+    }
+    return { x: sx, y: sy };
   }
   _getGroupOpacityForSprite(spr) {
     const groups = spr && spr._eeGroups;

@@ -1461,6 +1461,10 @@ class GameScene extends UIScene {
     this._level.resetEnterEffectTriggers();
     this._level.resetSpawnTriggers();
     this._level.resetMoveTriggers();
+    this._level.resetScaleTriggers?.();
+    this._level.resetOptionsTriggers?.();
+    this._level.resetBgTriggers?.();
+    this._resetCameraTriggerState();
     this._level.resetStopTriggers?.();
     this._level.resetFollowPlayerYTriggers?.();
     this._level.resetFollowTriggers?.();
@@ -1513,12 +1517,12 @@ class GameScene extends UIScene {
       return;
     }
 
-    if (!this._slideIn && !this._state.isDead && !cancelInput) {
+    if (!this._slideIn && !this._state.isDead && !cancelInput && !this._level?.player1ControlsDisabled) {
       this._state.upKeyDown = true;
       this._state.upKeyPressed = true;
       this._state.queuedHold = true;
       this._state._orbActivationConsumedForPress = false;
-      if (this._isDual && !this._state2.isDead) {
+      if (this._isDual && !this._state2.isDead && !this._level?.player2ControlsDisabled) {
         this._state2.upKeyDown = true;
         this._state2.upKeyPressed = true;
         this._state2.queuedHold = true;
@@ -1543,7 +1547,7 @@ class GameScene extends UIScene {
           skipSpiderInputGravity: this._state.isSpider && _primaryImmediateJumped
         });
       }
-      if (this._isDual && !this._state2.isDead) {
+      if (this._isDual && !this._state2.isDead && !this._level?.player2ControlsDisabled) {
         if (this._shouldSuppressDualGravityAction(this._state2, _primaryImmediateGravitySynced)) {
           this._state2.upKeyPressed = false;
           this._state2.queuedHold = false;
@@ -1668,6 +1672,7 @@ class GameScene extends UIScene {
     this._levelWon = false;
     this._endCameraOverride = false;
     this._endCamTween = null;
+    this._resetCameraTriggerState();
     this._spaceWasDown = false;
     this._physicsFrame = 0;
     this._pendingMusicOffset = null;
@@ -1739,6 +1744,10 @@ class GameScene extends UIScene {
     this._level.resetEnterEffectTriggers();
     this._level.resetSpawnTriggers();
     this._level.resetMoveTriggers();
+    this._level.resetScaleTriggers?.();
+    this._level.resetOptionsTriggers?.();
+    this._level.resetBgTriggers?.();
+    this._resetCameraTriggerState();
     this._level.resetStopTriggers?.();
     this._level.resetFollowPlayerYTriggers?.();
     this._level.resetFollowTriggers?.();
@@ -2115,6 +2124,10 @@ class GameScene extends UIScene {
     this._level.resetEnterEffectTriggers();
     this._level.resetSpawnTriggers();
     this._level.resetMoveTriggers();
+    this._level.resetScaleTriggers?.();
+    this._level.resetOptionsTriggers?.();
+    this._level.resetBgTriggers?.();
+    this._resetCameraTriggerState();
     this._level.resetStopTriggers?.();
     this._level.resetFollowPlayerYTriggers?.();
     this._level.resetFollowTriggers?.();
@@ -2341,6 +2354,393 @@ class GameScene extends UIScene {
     }
     this._bg.tilePositionY = tileY;
   }
+  _resetCameraTriggerState() {
+    this._camZoom = 1;
+    this._camRot = 0;
+    this._camZoomTween = null;
+    this._camRotTween = null;
+    this._camStaticX = null;
+    this._camStaticY = null;
+    this._camStaticExit = null;
+    this._camZoomIdx = 0;
+    this._camRotIdx = 0;
+    this._camStaticIdx = 0;
+    this._camEdgeIdx = 0;
+    this._camZoomTouch = new Set();
+    this._camRotTouch = new Set();
+    this._camStaticTouch = new Set();
+    this._camEdgeTouch = new Set();
+    this._camEdges = { left: null, right: null, up: null, down: null };
+    this._cameraViewTransformed = false;
+    if (this._level) {
+      this._level.player1ControlsDisabled = false;
+      this._level.player2ControlsDisabled = false;
+      this._level.pendingBgId = null;
+    }
+    if (this._bg && window._backgroundId && typeof getBackgroundTextureIndex === "function") {
+      const baseBgId = parseInt(window._backgroundId, 10) || 1;
+      const bgKey = "game_bg_" + getBackgroundTextureIndex(baseBgId);
+      if (this.textures.exists(bgKey)) this._applyMirroredBackgroundTexture(bgKey);
+    }
+  }
+
+  _applyBackgroundTriggerId(bgId) {
+    const id = parseInt(bgId, 10) || 0;
+    if (id <= 0 || !this._bg) return;
+    const idx = typeof getBackgroundTextureIndex === "function" ? getBackgroundTextureIndex(id) : id - 1;
+    const bgKey = "game_bg_" + idx;
+    if (!this.textures.exists(bgKey)) return;
+    const currentKey = this._bg.displayTexture?.key || "";
+    if (currentKey.indexOf(bgKey) === 0) return;
+    this._applyMirroredBackgroundTexture(bgKey);
+  }
+
+  _cameraEase(type, rate, t) {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    if (typeof Easing !== "undefined" && typeof Easing.sample === "function") {
+      return Easing.sample(type || 0, rate > 0 ? rate : 2, t);
+    }
+    return t;
+  }
+
+  _startCamZoom(trig) {
+    const raw = Number(trig.zoom);
+    const to = Number.isFinite(raw) && raw > 0 ? Math.max(0.1, Math.min(4, raw)) : 1;
+    const duration = Math.max(0, Number(trig.duration) || 0);
+    if (duration <= 0) {
+      this._camZoom = to;
+      this._camZoomTween = null;
+      return;
+    }
+    this._camZoomTween = {
+      elapsed: 0,
+      duration,
+      from: Number(this._camZoom) || 1,
+      to,
+      easingType: trig.easingType || 0,
+      easingRate: trig.easingRate || 2
+    };
+  }
+
+  _startCamRotate(trig) {
+    const deg = Number(trig.degrees) || 0;
+    const from = Number(this._camRot) || 0;
+    const delta = deg * Math.PI / 180;
+    let to = trig.add ? from + delta : delta;
+    if (trig.snap360 && Math.abs(deg) >= 359.5) {
+      to = Math.round(to / (Math.PI * 2)) * Math.PI * 2;
+    }
+    const duration = Math.max(0, Number(trig.duration) || 0);
+    if (duration <= 0) {
+      this._camRot = to;
+      this._camRotTween = null;
+      return;
+    }
+    this._camRotTween = {
+      elapsed: 0,
+      duration,
+      from,
+      to,
+      easingType: trig.easingType || 0,
+      easingRate: trig.easingRate || 2
+    };
+  }
+
+  _startCamStatic(trig) {
+    const target = this._level && this._level._getCameraGroupCenter ? this._level._getCameraGroupCenter(trig.targetGroup) : null;
+    if (!target) return;
+    const axis = Number(trig.axis) || 0;
+    const rawDuration = Number(trig.duration);
+    const duration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
+    const base = {
+      groupId: trig.targetGroup,
+      elapsed: 0,
+      duration,
+      easingType: trig.easingType || 0,
+      easingRate: trig.easingRate || 2,
+      follow: !!trig.follow
+    };
+    this._camStaticExit = null;
+    if (axis === 0 || axis === 1) this._camStaticX = { ...base, from: this._cameraX };
+    if (axis === 0 || axis === 2) this._camStaticY = { ...base, from: this._cameraY };
+  }
+
+  _startCamStaticExit(trig) {
+    if (!this._camStaticX && !this._camStaticY && !this._camStaticExit) return;
+    const fromX = this._cameraX;
+    const fromY = this._cameraY;
+    this._camStaticX = null;
+    this._camStaticY = null;
+    const duration = trig.exitInstant ? 0 : Math.max(0, Number(trig.duration) || 0);
+    if (duration <= 0) {
+      this._camStaticExit = null;
+      return;
+    }
+    this._camStaticExit = {
+      elapsed: 0,
+      duration,
+      fromX,
+      fromY,
+      easingType: trig.easingType || 0,
+      easingRate: trig.easingRate || 2
+    };
+  }
+
+  _executeCameraEdge(trig) {
+    if (!trig || !this._camEdges) return;
+    let pos = null;
+    if (trig.targetGroup > 0 && this._level && this._level._getCameraGroupCenter) {
+      pos = this._level._getCameraGroupCenter(trig.targetGroup);
+    }
+    if (!pos) pos = { x: trig.x, baseY: trig.baseY };
+    switch (Number(trig.edge) || 0) {
+      case 1: this._camEdges.left = pos.x; break;
+      case 2: this._camEdges.right = pos.x; break;
+      case 3: this._camEdges.up = pos.baseY; break;
+      case 4: this._camEdges.down = pos.baseY; break;
+    }
+  }
+
+  _checkCameraTriggers(playerX, playerY) {
+    const level = this._level;
+    if (!level) return;
+    const px = playerX;
+    const py = Number(playerY) || 0;
+    const zoomList = level._zoomTriggers || [];
+    const rotList = level._cameraRotateTriggers || [];
+    const staticList = level._staticCameraTriggers || [];
+    const edgeList = level._cameraEdges || [];
+    while (this._camZoomIdx < zoomList.length) {
+      const trig = zoomList[this._camZoomIdx];
+      if (trig.x > px) break;
+      this._camZoomIdx++;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._startCamZoom(trig);
+    }
+    while (this._camRotIdx < rotList.length) {
+      const trig = rotList[this._camRotIdx];
+      if (trig.x > px) break;
+      this._camRotIdx++;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._startCamRotate(trig);
+    }
+    while (this._camStaticIdx < staticList.length) {
+      const trig = staticList[this._camStaticIdx];
+      if (trig.x > px) break;
+      this._camStaticIdx++;
+      if (!trig.spawnTriggered && !trig.touchTriggered) {
+        if (trig.exitStatic) this._startCamStaticExit(trig);
+        else this._startCamStatic(trig);
+      }
+    }
+    while (this._camEdgeIdx < edgeList.length) {
+      const trig = edgeList[this._camEdgeIdx];
+      if (trig.x > px) break;
+      this._camEdgeIdx++;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._executeCameraEdge(trig);
+    }
+    const halfHitbox = 30 + (this._state?.isMini ? 18 : (typeof playerSize === "number" ? playerSize : 20));
+    for (const trig of zoomList) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y}`;
+      if (this._camZoomTouch.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._camZoomTouch.add(uid);
+        this._startCamZoom(trig);
+      }
+    }
+    for (const trig of rotList) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y}`;
+      if (this._camRotTouch.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._camRotTouch.add(uid);
+        this._startCamRotate(trig);
+      }
+    }
+    for (const trig of staticList) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y}`;
+      if (this._camStaticTouch.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._camStaticTouch.add(uid);
+        if (trig.exitStatic) this._startCamStaticExit(trig);
+        else this._startCamStatic(trig);
+      }
+    }
+    for (const trig of edgeList) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y}`;
+      if (this._camEdgeTouch.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._camEdgeTouch.add(uid);
+        this._executeCameraEdge(trig);
+      }
+    }
+  }
+
+  _stepCameraTriggers(dt) {
+    if (!(dt > 0)) return;
+    if (this._camZoomTween) {
+      const tw = this._camZoomTween;
+      tw.elapsed += dt;
+      const p = tw.duration > 0 ? Math.min(1, tw.elapsed / tw.duration) : 1;
+      const k = this._cameraEase(tw.easingType, tw.easingRate, p);
+      this._camZoom = tw.from + (tw.to - tw.from) * k;
+      if (p >= 1) this._camZoomTween = null;
+    }
+    if (this._camRotTween) {
+      const tw = this._camRotTween;
+      tw.elapsed += dt;
+      const p = tw.duration > 0 ? Math.min(1, tw.elapsed / tw.duration) : 1;
+      const k = this._cameraEase(tw.easingType, tw.easingRate, p);
+      this._camRot = tw.from + (tw.to - tw.from) * k;
+      if (p >= 1) this._camRotTween = null;
+    }
+    if (this._camStaticX && this._camStaticX.duration > 0 && this._camStaticX.elapsed < this._camStaticX.duration) {
+      this._camStaticX.elapsed = Math.min(this._camStaticX.duration, this._camStaticX.elapsed + dt);
+    }
+    if (this._camStaticY && this._camStaticY.duration > 0 && this._camStaticY.elapsed < this._camStaticY.duration) {
+      this._camStaticY.elapsed = Math.min(this._camStaticY.duration, this._camStaticY.elapsed + dt);
+    }
+    if (this._camStaticExit) {
+      this._camStaticExit.elapsed = Math.min(this._camStaticExit.duration, this._camStaticExit.elapsed + dt);
+    }
+  }
+
+  _applyStaticCameraState() {
+    const followX = this._cameraX;
+    const followY = this._cameraY;
+    if (this._camStaticExit) {
+      const ex = this._camStaticExit;
+      const p = ex.duration > 0 ? Math.min(1, ex.elapsed / ex.duration) : 1;
+      const k = this._cameraEase(ex.easingType, ex.easingRate, p);
+      this._cameraX = ex.fromX + (followX - ex.fromX) * k;
+      this._cameraY = ex.fromY + (followY - ex.fromY) * k;
+      if (p >= 1) this._camStaticExit = null;
+      return;
+    }
+    const viewCX = screenWidth / 2;
+    const viewCY = screenHeight / 2;
+    const applyAxis = (st, isX) => {
+      if (!st) return isX ? followX : followY;
+      const target = this._level && this._level._getCameraGroupCenter ? this._level._getCameraGroupCenter(st.groupId) : null;
+      if (!target) return isX ? followX : followY;
+      const desired = isX ? (target.x - viewCX) : (viewCY - target.baseY);
+      const p = st.duration > 0 ? Math.min(1, st.elapsed / st.duration) : 1;
+      const k = this._cameraEase(st.easingType, st.easingRate, p);
+      return st.from + (desired - st.from) * k;
+    };
+    if (this._camStaticX) this._cameraX = applyAxis(this._camStaticX, true);
+    if (this._camStaticY) this._cameraY = applyAxis(this._camStaticY, false);
+    const edges = this._camEdges;
+    if (edges) {
+      const zoom = Math.max(0.05, Number(this._camZoom) || 1);
+      const halfW = viewCX / zoom;
+      const halfH = viewCY / zoom;
+      if (edges.left !== null && edges.left !== undefined) {
+        const minCamX = edges.left - viewCX + halfW;
+        if (this._cameraX < minCamX) this._cameraX = minCamX;
+      }
+      if (edges.right !== null && edges.right !== undefined) {
+        const maxCamX = edges.right - viewCX - halfW;
+        if (this._cameraX > maxCamX) this._cameraX = maxCamX;
+      }
+      if (edges.down !== null && edges.down !== undefined) {
+        const minCamY = viewCY + halfH - edges.down;
+        if (this._cameraY < minCamY) this._cameraY = minCamY;
+      }
+      if (edges.up !== null && edges.up !== undefined) {
+        const maxCamY = viewCY - halfH - edges.up;
+        if (this._cameraY > maxCamY) this._cameraY = maxCamY;
+      }
+    }
+  }
+
+  _applyCameraViewTransform() {
+    const zoom = Math.max(0.05, Number(this._camZoom) || 1);
+    const rot = Number(this._camRot) || 0;
+    const zoomActive = Math.abs(zoom - 1) > 1e-4;
+    const rotActive = Math.abs(rot) > 1e-5;
+    this._cameraViewTransformed = zoomActive || rotActive;
+    const containers = [this._level.additiveContainer, this._level.container, this._level.topContainer];
+    const shakeX = this._level.shakeOffsetX || 0;
+    const shakeY = this._level.shakeOffsetY || 0;
+    if (!this._cameraViewTransformed) {
+      for (const c of containers) {
+        c.scaleX = 1;
+        c.scaleY = 1;
+        c.rotation = 0;
+        c.x = -this._cameraX + shakeX;
+        c.y = this._cameraY + shakeY;
+      }
+      return;
+    }
+    const cx = screenWidth / 2;
+    const cy = screenHeight / 2;
+    const px = this._cameraX + cx;
+    const py = cy - this._cameraY;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    const dx = zoom * px;
+    const dy = zoom * py;
+    const rx = dx * cos - dy * sin;
+    const ry = dx * sin + dy * cos;
+    for (const c of containers) {
+      c.rotation = rot;
+      c.scaleX = zoom;
+      c.scaleY = zoom;
+      c.x = cx + shakeX - rx;
+      c.y = cy + shakeY - ry;
+    }
+  }
+
+  _applyGroundCameraTransform() {
+    const lvl = this._level;
+    if (!lvl) return;
+    const zoom = Math.max(0.05, Number(this._camZoom) || 1);
+    const rot = Number(this._camRot) || 0;
+    const active = Math.abs(zoom - 1) > 1e-4 || Math.abs(rot) > 1e-5;
+    const cx = screenWidth / 2;
+    const cy = screenHeight / 2;
+    const cos = active ? Math.cos(rot) : 1;
+    const sin = active ? Math.sin(rot) : 0;
+    const seen = this._groundCamSeen || (this._groundCamSeen = new Set());
+    seen.clear();
+    const apply = (spr) => {
+      if (!spr || seen.has(spr)) return;
+      seen.add(spr);
+      if (spr._camBaseRot === undefined) {
+        spr._camBaseRot = spr.rotation || 0;
+        spr._camBaseSX = spr.scaleX;
+        spr._camBaseSY = spr.scaleY;
+      }
+      if (!active) {
+        if (spr.rotation !== spr._camBaseRot) spr.rotation = spr._camBaseRot;
+        if (spr.scaleX !== spr._camBaseSX) spr.scaleX = spr._camBaseSX;
+        if (spr.scaleY !== spr._camBaseSY) spr.scaleY = spr._camBaseSY;
+        return;
+      }
+      const dx = (spr.x - cx) * zoom;
+      const dy = (spr.y - cy) * zoom;
+      spr.x = cx + dx * cos - dy * sin;
+      spr.y = cy + dx * sin + dy * cos;
+      spr.rotation = spr._camBaseRot + rot;
+      spr.scaleX = spr._camBaseSX * zoom;
+      spr.scaleY = spr._camBaseSY * zoom;
+    };
+    const arrays = [lvl._groundTiles, lvl._ground2Tiles, lvl._ceilingTiles, lvl._ceiling2Tiles];
+    for (const arr of arrays) {
+      if (!Array.isArray(arr)) continue;
+      for (const spr of arr) apply(spr);
+    }
+    apply(lvl._groundLine);
+    apply(lvl._ceilingLine);
+    apply(lvl._groundShadowL);
+    apply(lvl._groundShadowR);
+    apply(lvl._ceilingShadowL);
+    apply(lvl._ceilingShadowR);
+  }
+
   _updateCameraY(_0xc7c517, snap = false) {
     let explosionPiece = this._cameraY;
     let _0x1a27be = explosionPiece;
@@ -2675,7 +3075,7 @@ class GameScene extends UIScene {
       this.cameras.main
     ).length > 0;
 
-    if (!!this.input.activePointer.isDown && !this._state.upKeyDown && !this._state.isDead) {
+    if (!!this.input.activePointer.isDown && !this._state.upKeyDown && !this._state.isDead && !this._level?.player1ControlsDisabled) {
       this._state.upKeyDown = true;
       this._state.queuedHold = true;
       this._state._orbActivationConsumedForPress = false;
@@ -2913,6 +3313,7 @@ class GameScene extends UIScene {
       const _primaryGravityBefore = !!this._state.gravityFlipped;
       const _primarySharedBefore = this._getDualSharedSignature(this._state);
       this._player.updateJump(verticalDelta);
+      this._level.applyForceToState?.(this._state, this._playerWorldX, verticalDelta);
       this._state.y += this._state.yVelocity * verticalDelta;
       this._playerWorldX += horizontalDelta;
       this._player.checkCollisions(this._playerWorldX - centerX);
@@ -2939,6 +3340,7 @@ class GameScene extends UIScene {
         const _secondaryBallInputGravity = this._state2.isBall && this._state2.upKeyPressed;
         const _secondarySpiderInputGravity = this._state2.isSpider && this._state2.upKeyPressed;
         this._player2.updateJump(verticalDelta);
+        this._level.applyForceToState?.(this._state2, this._playerWorldX, verticalDelta);
         if (!this._state2.upKeyPressed) this._state.upKeyPressed = false;
         if (!this._state2.queuedHold) this._state.queuedHold = false;
         if (this._state2._orbActivationConsumedForPress) this._state._orbActivationConsumedForPress = true;
@@ -3035,6 +3437,20 @@ class GameScene extends UIScene {
           }
         }
         this._level.checkMoveTriggers(playerX);
+        this._checkCameraTriggers(playerX, this._state.y);
+        this._level.checkOptionsTriggers?.(playerX);
+        this._level.checkTouchOptionsTriggers?.(playerX, this._state.y);
+        if (this._level.player1ControlsDisabled) {
+          this._state.upKeyDown = false;
+          this._state.upKeyPressed = false;
+          this._state.queuedHold = false;
+        }
+        if (this._isDual && this._level.player2ControlsDisabled) {
+          this._state2.upKeyDown = false;
+          this._state2.upKeyPressed = false;
+          this._state2.queuedHold = false;
+        }
+        this._level.checkBgTriggers?.(playerX);
         this._level.checkSpawnTriggers(playerX);
         if (this._level.checkTouchSpawnTriggers) {
             this._level.checkTouchSpawnTriggers(playerX, this._state.y);
@@ -3061,6 +3477,15 @@ class GameScene extends UIScene {
         this._level.stepAlphaTriggers(subStepDelta / 60);
         this._level.checkRotateTriggers(playerX);
         this._level.stepRotateTriggers(subStepDelta / 60);
+        this._level.checkScaleTriggers?.(playerX);
+        if (this._level.checkTouchScaleTriggers) {
+          this._level.checkTouchScaleTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) {
+            this._level.checkTouchScaleTriggers(playerX, this._state2.y);
+          }
+        }
+        this._level.stepScaleTriggers?.(subStepDelta / 60);
+        this._stepCameraTriggers(subStepDelta / 60);
         this._level.checkStopTriggers?.(playerX);
         if (this._level.checkTouchStopTriggers) {
           this._level.checkTouchStopTriggers(playerX, this._state.y);
@@ -3227,7 +3652,8 @@ class GameScene extends UIScene {
     this._state.ignorePortals = false;
     this._state2.ignorePortals = false;
     if (!this._endCameraOverride) {
-      const cameraOffsetX = this._playerWorldX - centerX;
+      const _viewZoom = Math.max(0.05, Number(this._camZoom) || 1);
+      const cameraOffsetX = this._playerWorldX - centerX - 150 + 150 / _viewZoom;
       if (this._level.endXPos > 0) {
         const maxCameraX = this._level.endXPos - screenWidth;
         if (cameraOffsetX >= maxCameraX - 200) {
@@ -3269,15 +3695,18 @@ class GameScene extends UIScene {
         this._cameraX += camOffsetX;
         this._cameraY += camOffsetY;
       }
+      this._applyStaticCameraState();
     }
     this._cameraXRef._v = this._cameraX;
-    this._level.additiveContainer.x = -this._cameraX + (this._level.shakeOffsetX || 0);
-    this._level.additiveContainer.y = this._cameraY + (this._level.shakeOffsetY || 0);
-    this._level.container.x = -this._cameraX + (this._level.shakeOffsetX || 0);
-    this._level.container.y = this._cameraY + (this._level.shakeOffsetY || 0);
-    this._level.topContainer.x = -this._cameraX + (this._level.shakeOffsetX || 0);
-    this._level.topContainer.y = this._cameraY + (this._level.shakeOffsetY || 0);
-    this._level.updateVisibility(this._cameraX);
+    this._applyCameraViewTransform();
+    if (this._level.pendingBgId) {
+      const _pendingBgId = this._level.pendingBgId;
+      this._level.pendingBgId = null;
+      this._applyBackgroundTriggerId(_pendingBgId);
+    }
+    const _cullZoom = Math.max(0.05, Number(this._camZoom) || 1);
+    const _cullViewW = screenWidth / _cullZoom;
+    this._level.updateVisibility(this._cameraX + screenWidth / 2 - _cullViewW / 2, _cullViewW);
     this._level.applyColorChannels(this._colorManager, true);
     const _dashBgTint = this._colorManager.getHex(fs);
     if (this._bg.tintTopLeft !== _dashBgTint || !this._bg.isTinted) this._bg.setTint(_dashBgTint);
@@ -3292,6 +3721,7 @@ class GameScene extends UIScene {
     this._updateBackground();
     this._level.stepGroundAnimation(deltaTime / 1000);
     this._level.updateGroundTiles(this._cameraY);
+    this._applyGroundCameraTransform();
     if (this._state.isSwing) {
       this._player.updateSwingRotation(quantizedDelta);
     } else if (this._state.isFlying) {
@@ -3311,6 +3741,16 @@ class GameScene extends UIScene {
       this._player.applyShakeOffset(this._level.shakeOffsetX || 0, this._level.shakeOffsetY || 0);
       if (this._isDual && !this._state2.isDead) {
         this._player2.applyShakeOffset(this._level.shakeOffsetX || 0, this._level.shakeOffsetY || 0);
+      }
+    }
+    const _playerZoom = Math.max(0.05, Number(this._camZoom) || 1);
+    const _playerCamRot = Number(this._camRot) || 0;
+    if (Math.abs(_playerZoom - 1) > 1e-4 || Math.abs(_playerCamRot) > 1e-5) {
+      const _pcx = screenWidth / 2;
+      const _pcy = screenHeight / 2;
+      this._player.applyCameraTransform?.(_playerZoom, _playerCamRot, _pcx, _pcy);
+      if (this._isDual && !this._state2.isDead) {
+        this._player2.applyCameraTransform?.(_playerZoom, _playerCamRot, _pcx, _pcy);
       }
     }
     this._applyMirrorEffect();
@@ -3421,21 +3861,28 @@ _applyMirrorEffect() {
    const p = this._mirrorProgress();
     const containers = [this._level.additiveContainer, this._level.container, this._level.topContainer];
     if (p >= 1) {
-      for (const c of containers) {
-        c.scaleX = -1;
-        c.x = this._cameraX + screenWidth - (this._level.shakeOffsetX || 0);
+      if (this._cameraViewTransformed) {
+        for (const c of containers) {
+          c.scaleX = -Math.abs(c.scaleX);
+          c.x = screenWidth - c.x;
+        }
+      } else {
+        for (const c of containers) {
+          c.scaleX = -1;
+          c.x = this._cameraX + screenWidth - (this._level.shakeOffsetX || 0);
+        }
       }
-    } else {
+    } else if (!this._cameraViewTransformed) {
       for (const c of containers) {
         if (c.scaleX !== 1) {
-         c.scaleX = 1;
-        c.x = -this._cameraX + (this._level.shakeOffsetX || 0);
+          c.scaleX = 1;
+          c.x = -this._cameraX + (this._level.shakeOffsetX || 0);
+        }
       }
     }
     if (p > 0) this._mirrorTransformObjects(p);
+    if (this._bg.flipX) this._bg.setFlipX(false);
   }
-  if (this._bg.flipX) this._bg.setFlipX(false);
-}
   _pushHitboxTrail(trail, x, y, rotation, size, isWave) {
     const entry = trail.length >= 180 ? trail.shift() : {};
     entry.x = x;
