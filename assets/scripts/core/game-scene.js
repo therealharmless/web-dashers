@@ -1475,11 +1475,17 @@ class GameScene extends UIScene {
     this._level.resetCountTriggers?.();
     this._level.resetCollisionTriggers?.();
     this._level.resetInstantCountTriggers?.();
+    this._level.resetItemPersistTriggers?.();
+    this._level.resetItemEditTriggers?.();
+    this._level.resetItemCompareTriggers?.();
     this._level.resetTimeWarpTriggers();
+    this._level.checkItemPersistTriggers?.(0, this._colorManager);
     this._level.checkPickupTriggers?.(0, this._colorManager);
     this._level.checkCountTriggers?.(0, this._colorManager);
     this._level.checkCollisionTriggers?.(0);
     this._level.checkInstantCountTriggers?.(0, this._colorManager);
+    this._level.checkItemEditTriggers?.(0, this._colorManager);
+    this._level.checkItemCompareTriggers?.(0, this._colorManager);
     this._level.checkOnDeathTriggers?.(0);
     this._level.checkTouchTriggers?.(0);
     this._level.resetVisibility();
@@ -1747,12 +1753,18 @@ class GameScene extends UIScene {
     this._level.resetCountTriggers?.();
     this._level.resetCollisionTriggers?.();
     this._level.resetInstantCountTriggers?.();
+    this._level.resetItemPersistTriggers?.();
+    this._level.resetItemEditTriggers?.();
+    this._level.resetItemCompareTriggers?.();
     this._level.resetTimeWarpTriggers();
     this._level.checkToggleTriggers?.(0);
+    this._level.checkItemPersistTriggers?.(0, this._colorManager);
     this._level.checkPickupTriggers?.(0, this._colorManager);
     this._level.checkCountTriggers?.(0, this._colorManager);
     this._level.checkCollisionTriggers?.(0);
     this._level.checkInstantCountTriggers?.(0, this._colorManager);
+    this._level.checkItemEditTriggers?.(0, this._colorManager);
+    this._level.checkItemCompareTriggers?.(0, this._colorManager);
     this._level.checkOnDeathTriggers?.(0);
     this._level.checkTouchTriggers?.(0);
     this._level.resetVisibility();
@@ -1896,6 +1908,7 @@ class GameScene extends UIScene {
       this._restartLevel();
       return;
     }
+    const persistentItemSnapshot = this._level.getPersistentItemSnapshot?.() || null;
     this._deathTimer = 0;
     this._deathSoundPlayed = false;
     this._newBestShown = false;
@@ -2116,14 +2129,21 @@ class GameScene extends UIScene {
     this._level.resetCountTriggers?.();
     this._level.resetCollisionTriggers?.();
     this._level.resetInstantCountTriggers?.();
+    this._level.resetItemPersistTriggers?.();
+    this._level.resetItemEditTriggers?.();
+    this._level.resetItemCompareTriggers?.();
     this._level.resetTimeWarpTriggers();
     this._level.checkToggleTriggers?.(checkpoint.x);
     this._level.restoreTimeWarpState(checkpoint.timeWarpState, checkpoint.x);
+    this._level.checkItemPersistTriggers?.(checkpoint.x, this._colorManager);
     this._level.checkPickupTriggers?.(checkpoint.x, this._colorManager);
     this._level.checkCountTriggers?.(checkpoint.x, this._colorManager);
     this._level.checkCollisionTriggers?.(checkpoint.x);
     this._level.checkInstantCountTriggers?.(checkpoint.x, this._colorManager);
+    this._level.checkItemEditTriggers?.(checkpoint.x, this._colorManager);
+    this._level.checkItemCompareTriggers?.(checkpoint.x, this._colorManager);
     this._level.checkOnDeathTriggers?.(checkpoint.x);
+    this._level.restorePersistentItemSnapshot?.(persistentItemSnapshot);
     this._level.checkTouchTriggers?.(checkpoint.x);
     this._level.resetVisibility();
     this._level.applyShakeToOffsets?.(this.time.now);
@@ -3139,6 +3159,27 @@ class GameScene extends UIScene {
           this._level.checkTouchInstantCountTriggers(playerX, this._state.y, this._colorManager);
           if (this._isDual && !this._state2.isDead) {
             this._level.checkTouchInstantCountTriggers(playerX, this._state2.y, this._colorManager);
+          }
+        }
+        this._level.checkItemPersistTriggers?.(playerX, this._colorManager);
+        if (this._level.checkTouchItemPersistTriggers) {
+          this._level.checkTouchItemPersistTriggers(playerX, this._state.y, this._colorManager);
+          if (this._isDual && !this._state2.isDead) {
+            this._level.checkTouchItemPersistTriggers(playerX, this._state2.y, this._colorManager);
+          }
+        }
+        this._level.checkItemEditTriggers?.(playerX, this._colorManager);
+        if (this._level.checkTouchItemEditTriggers) {
+          this._level.checkTouchItemEditTriggers(playerX, this._state.y, this._colorManager);
+          if (this._isDual && !this._state2.isDead) {
+            this._level.checkTouchItemEditTriggers(playerX, this._state2.y, this._colorManager);
+          }
+        }
+        this._level.checkItemCompareTriggers?.(playerX, this._colorManager);
+        if (this._level.checkTouchItemCompareTriggers) {
+          this._level.checkTouchItemCompareTriggers(playerX, this._state.y, this._colorManager);
+          if (this._isDual && !this._state2.isDead) {
+            this._level.checkTouchItemCompareTriggers(playerX, this._state2.y, this._colorManager);
           }
         }
         this._level.checkPulseTriggers(playerX);

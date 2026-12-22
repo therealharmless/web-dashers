@@ -962,6 +962,16 @@ window.LevelObject = class LevelObject {
     this._instantCountTriggers = [];
     this._instantCountTriggerIdx = 0;
     this._touchInstantCountTriggerActivated = new Set();
+    this._itemEditTriggers = [];
+    this._itemEditTriggerIdx = 0;
+    this._touchItemEditTriggerActivated = new Set();
+    this._itemCompareTriggers = [];
+    this._itemCompareTriggerIdx = 0;
+    this._touchItemCompareTriggerActivated = new Set();
+    this._itemPersistTriggers = [];
+    this._itemPersistTriggerIdx = 0;
+    this._touchItemPersistTriggerActivated = new Set();
+    this._persistentItemIds = new Set();
     this._itemCounts = {};
     this._pulseTriggers = [];
     this._pulseTriggerIdx = 0;
@@ -1413,6 +1423,15 @@ window.LevelObject = class LevelObject {
     if (Array.isArray(this._instantCountTriggers)) {
       this.checkInstantCountTriggers(targetX, colorManager);
     }
+    if (Array.isArray(this._itemPersistTriggers)) {
+      this.checkItemPersistTriggers(targetX, colorManager);
+    }
+    if (Array.isArray(this._itemEditTriggers)) {
+      this.checkItemEditTriggers(targetX, colorManager);
+    }
+    if (Array.isArray(this._itemCompareTriggers)) {
+      this.checkItemCompareTriggers(targetX, colorManager);
+    }
     if (Array.isArray(this._onDeathTriggers)) {
       this.checkOnDeathTriggers(targetX);
     }
@@ -1499,16 +1518,21 @@ window.LevelObject = class LevelObject {
     this._userCoinRunCollected.clear();
     this._userCoinCompleted = window.isEditor ? new Set() : this._loadUserCoinProgress();
     this._userCoinSlotCount = 0;
+    this._itemCounts = {};
+    this._persistentItemIds = new Set();
     this._sourceLevelObjects = levelObjects;
     this._setUpSettings(settingslist);
     this._flatDepth = !window.enableLDM && !window.isEditor;
     this._channelBlendingInitial = { ...(this._channelBlending || {}) };
     this._spawnLevelObjects(levelObjects);
     this.checkToggleTriggers?.(0);
+    this.checkItemPersistTriggers?.(0);
     this.checkPickupTriggers?.(0);
     this.checkCountTriggers?.(0);
     this.checkCollisionTriggers?.(0);
     this.checkInstantCountTriggers?.(0);
+    this.checkItemEditTriggers?.(0);
+    this.checkItemCompareTriggers?.(0);
     this.checkOnDeathTriggers?.(0);
     this.checkTouchTriggers?.(0);
     window.levelObjects = levelObjects;
@@ -3477,6 +3501,103 @@ window.LevelObject = class LevelObject {
       });
     }
 
+    if (parseInt(levelObj.id ?? 0, 10) === 3619) {
+      const _raw = levelObj._raw || {};
+      const val = (k) => _raw[k] ?? _raw[String(k)];
+      const intVal = (k, fb) => {
+        const rawValue = val(k);
+        if (rawValue === undefined || rawValue === null || rawValue === "") return fb;
+        const n = parseInt(rawValue, 10);
+        return Number.isFinite(n) ? n : fb;
+      };
+      const floatVal = (k, fb) => {
+        const n = parseFloat(val(k));
+        return Number.isFinite(n) ? n : fb;
+      };
+      const clampInt = (n, lo, hi, fb) => Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb;
+      const typeVal = (k, fb) => clampInt(intVal(k, fb), 0, 5, fb);
+      const opVal = (k, fb) => clampInt(intVal(k, fb), 0, 4, fb);
+      this._itemEditTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(val(11) ?? "0") === "1",
+        itemId1: intVal(80, 0),
+        itemId2: intVal(95, 0),
+        targetItemId: intVal(51, 0),
+        type1: typeVal(476, 1),
+        type2: typeVal(477, 1),
+        targetType: typeVal(478, 1),
+        mod: floatVal(479, 1),
+        assignOp: opVal(480, 0),
+        op1: opVal(481, 1),
+        op2: opVal(482, 3),
+        absNeg1: clampInt(intVal(578, 0), 0, 2, 0),
+        absNeg2: clampInt(intVal(579, 0), 0, 2, 0),
+        rounding1: clampInt(intVal(485, 0), 0, 3, 0),
+        rounding2: clampInt(intVal(486, 0), 0, 3, 0),
+        raw: _raw
+      });
+    }
+
+    if (parseInt(levelObj.id ?? 0, 10) === 3620) {
+      const _raw = levelObj._raw || {};
+      const val = (k) => _raw[k] ?? _raw[String(k)];
+      const intVal = (k, fb) => {
+        const rawValue = val(k);
+        if (rawValue === undefined || rawValue === null || rawValue === "") return fb;
+        const n = parseInt(rawValue, 10);
+        return Number.isFinite(n) ? n : fb;
+      };
+      const floatVal = (k, fb) => {
+        const n = parseFloat(val(k));
+        return Number.isFinite(n) ? n : fb;
+      };
+      const clampInt = (n, lo, hi, fb) => Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb;
+      const typeVal = (k, fb) => clampInt(intVal(k, fb), 0, 5, fb);
+      const opVal = (k, fb) => clampInt(intVal(k, fb), 0, 4, fb);
+      this._itemCompareTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(val(11) ?? "0") === "1",
+        itemId1: intVal(80, 0),
+        itemId2: intVal(95, 0),
+        type1: typeVal(476, 1),
+        type2: typeVal(477, 1),
+        mod1: floatVal(479, 1),
+        mod2: floatVal(483, 1),
+        targetGroup: intVal(51, 0),
+        falseGroup: intVal(71, 0),
+        tolerance: Math.max(0, floatVal(484, 0)),
+        op1: opVal(480, 3),
+        op2: opVal(481, 3),
+        compareOp: clampInt(intVal(482, 0), 0, 5, 0),
+        absNeg1: clampInt(intVal(578, 0), 0, 2, 0),
+        absNeg2: clampInt(intVal(579, 0), 0, 2, 0),
+        rounding1: clampInt(intVal(485, 0), 0, 3, 0),
+        rounding2: clampInt(intVal(486, 0), 0, 3, 0),
+        raw: _raw
+      });
+    }
+
+    if (parseInt(levelObj.id ?? 0, 10) === 3641) {
+      const _raw = levelObj._raw || {};
+      const val = (k) => _raw[k] ?? _raw[String(k)];
+      this._itemPersistTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(val(11) ?? "0") === "1",
+        itemId: parseInt(val(80) ?? 0, 10) || 0,
+        timer: String(val(494) ?? "0") === "1",
+        persistent: String(val(491) ?? "0") === "1",
+        targetAll: String(val(492) ?? "0") === "1",
+        reset: String(val(493) ?? "0") === "1",
+        raw: _raw
+      });
+    }
+
     if (levelObj.id === 1818 || levelObj.id === 1819) {
       const _raw = levelObj._raw;
       this._bgEffectTriggers.push({
@@ -4678,6 +4799,9 @@ window.LevelObject = class LevelObject {
     this._pickupTriggers.sort((a, b) => a.x - b.x);
     this._countTriggers.sort((a, b) => a.x - b.x);
     this._instantCountTriggers.sort((a, b) => a.x - b.x);
+    this._itemEditTriggers.sort((a, b) => a.x - b.x);
+    this._itemCompareTriggers.sort((a, b) => a.x - b.x);
+    this._itemPersistTriggers.sort((a, b) => a.x - b.x);
     this._bgEffectTriggers.sort((a, b) => a.x - b.x);
     this._ghostTrailTriggers.sort((a, b) => a.x - b.x);
     this._randomTriggers.sort((a, b) => a.x - b.x);
@@ -6176,6 +6300,9 @@ window.LevelObject = class LevelObject {
     for (const trig of spawnMatches(this._spawnTriggers)) this._queueSpawnTrigger(trig);
     for (const trig of spawnMatches(this._onDeathTriggers)) this._armOnDeathTrigger(trig);
     for (const trig of spawnMatches(this._touchTriggers)) this._armTouchTrigger(trig);
+    for (const trig of spawnMatches(this._itemPersistTriggers)) this._executeItemPersistTrigger(trig, colorManager);
+    for (const trig of spawnMatches(this._itemEditTriggers)) this._executeItemEditTrigger(trig, colorManager);
+    for (const trig of spawnMatches(this._itemCompareTriggers)) this._executeItemCompareTrigger(trig, colorManager);
     for (const trig of spawnMatches(this._pickupTriggers)) this._executePickupTrigger(trig, colorManager);
     for (const trig of spawnMatches(this._countTriggers)) this._armCountTrigger(trig, colorManager);
     for (const trig of spawnMatches(this._instantCountTriggers)) this._executeInstantCountTrigger(trig, colorManager);
@@ -7129,7 +7256,15 @@ window.LevelObject = class LevelObject {
   resetPickupTriggers() {
     this._pickupTriggerIdx = 0;
     this._touchPickupTriggerActivated = new Set();
-    this._itemCounts = {};
+    const preservedCounts = {};
+    if (this._persistentItemIds && this._persistentItemIds.size) {
+      for (const id of this._persistentItemIds) {
+        const numericId = parseInt(id, 10);
+        if (!numericId) continue;
+        preservedCounts[numericId] = parseInt(this._itemCounts?.[numericId] ?? 0, 10) || 0;
+      }
+    }
+    this._itemCounts = preservedCounts;
     this._bgEffectTriggerIdx = 0;
     this._touchBgEffectTriggerActivated = new Set();
     this.bgEffectEnabled = true;
@@ -7335,6 +7470,297 @@ window.LevelObject = class LevelObject {
   resetInstantCountTriggers() {
     this._instantCountTriggerIdx = 0;
     this._touchInstantCountTriggerActivated = new Set();
+  }
+
+  _clampItemTriggerResult(value) {
+    if (!Number.isFinite(value)) return NaN;
+    const truncated = Math.trunc(value);
+    return Math.max(-2147483648, Math.min(2147483647, truncated));
+  }
+
+  _applyItemTriggerRounding(value, mode) {
+    if (!Number.isFinite(value)) return value;
+    if (mode === 1) return Math.round(value);
+    if (mode === 2) return Math.floor(value);
+    if (mode === 3) return Math.ceil(value);
+    return value;
+  }
+
+  _applyItemTriggerAbsNeg(value, mode) {
+    if (!Number.isFinite(value)) return value;
+    if (mode === 1) return Math.abs(value);
+    if (mode === 2) return -Math.abs(value);
+    return value;
+  }
+
+  _applyItemTriggerOp(value, operand, op) {
+    switch (parseInt(op ?? 0, 10)) {
+      case 1: return value + operand;
+      case 2: return value - operand;
+      case 3: return value * operand;
+      case 4: return operand === 0 ? NaN : value / operand;
+      default: return operand;
+    }
+  }
+
+  _getItemTriggerValue(type, itemId) {
+    const id = parseInt(itemId ?? 0, 10) || 0;
+    switch (parseInt(type ?? 0, 10)) {
+      case 1: return parseInt(this._itemCounts?.[id] ?? 0, 10) || 0;
+      case 2: return 0;
+      case 3: return Number(this._points) || 0;
+      case 4: return Number(this.elapsedTime) || 0;
+      case 5: return Math.max(1, parseInt(this._scene?._levelAttempts ?? 1, 10) || 1);
+      default: return 0;
+    }
+  }
+
+  _executeItemEditTrigger(trig, colorManager) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    const type1 = Number.isFinite(trig.type1) ? trig.type1 : 1;
+    const type2 = Number.isFinite(trig.type2) ? trig.type2 : 1;
+    const targetType = Number.isFinite(trig.targetType) ? trig.targetType : 1;
+    const modRaw = Number(trig.mod);
+    const mod = Number.isFinite(modRaw) ? modRaw : 1;
+    let rightValue;
+    if (type1 === 0 && type2 === 0) {
+      rightValue = mod;
+    } else {
+      const value1 = this._getItemTriggerValue(type1, trig.itemId1);
+      const value2 = this._getItemTriggerValue(type2, trig.itemId2);
+      const param = this._applyItemTriggerOp(value1, value2, trig.op1);
+      const modOp = parseFloat(trig.op2) === 4 ? 4 : 3;
+      rightValue = this._applyItemTriggerOp(param, mod, modOp);
+    }
+    rightValue = this._applyItemTriggerAbsNeg(
+      this._applyItemTriggerRounding(rightValue, trig.rounding1),
+      trig.absNeg1
+    );
+    if (!Number.isFinite(rightValue)) return;
+
+    let current = 0;
+    let commit = null;
+    if (targetType === 0 || targetType === 1) {
+      const targetId = parseInt(trig.targetItemId ?? 0, 10) || 0;
+      if (!targetId) return;
+      current = parseInt(this._itemCounts?.[targetId] ?? 0, 10) || 0;
+      commit = (value) => {
+        this._itemCounts ||= {};
+        this._itemCounts[targetId] = this._clampItemTriggerResult(value);
+        this._updateCounterLabels();
+        this._checkCountTriggers(targetId, colorManager);
+      };
+    } else if (targetType === 3) {
+      current = Number(this._points) || 0;
+      commit = (value) => {
+        const next = this._clampItemTriggerResult(value);
+        if (!Number.isFinite(next)) return;
+        this._points = Math.max(0, next);
+        this._updateCounterLabels();
+      };
+    } else {
+      return;
+    }
+
+    let result = this._applyItemTriggerOp(current, rightValue, trig.assignOp);
+    result = this._applyItemTriggerAbsNeg(
+      this._applyItemTriggerRounding(result, trig.rounding2),
+      trig.absNeg2
+    );
+    if (!Number.isFinite(result)) return;
+    commit(result);
+  }
+
+  checkItemEditTriggers(playerX, colorManager) {
+    while (this._itemEditTriggerIdx < this._itemEditTriggers.length) {
+      const trig = this._itemEditTriggers[this._itemEditTriggerIdx];
+      if (trig.x > playerX) break;
+      if (!trig.spawnTriggered && !trig.touchTriggered) {
+        this._executeItemEditTrigger(trig, colorManager);
+      }
+      this._itemEditTriggerIdx++;
+    }
+  }
+
+  checkTouchItemEditTriggers(playerX, playerY, colorManager) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchItemEditTriggerActivated ||= new Set();
+    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
+    const halfHitbox = 30 + playerHalfSize;
+    for (const trig of this._nearTrigs(this._itemEditTriggers, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetItemId}`;
+      if (this._touchItemEditTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchItemEditTriggerActivated.add(uid);
+        this._executeItemEditTrigger(trig, colorManager);
+      }
+    }
+  }
+
+  resetItemEditTriggers() {
+    this._itemEditTriggerIdx = 0;
+    this._touchItemEditTriggerActivated = new Set();
+  }
+
+  _getItemCompareSide(type, itemId, mod, op, rounding, absNeg) {
+    const sideType = Number.isFinite(type) ? type : 1;
+    const modRaw = Number(mod);
+    const modValue = Number.isFinite(modRaw) ? modRaw : 1;
+    let value;
+    if (sideType === 0) {
+      value = modValue;
+    } else {
+      const base = this._getItemTriggerValue(sideType, itemId);
+      const opCode = parseInt(op ?? 3, 10);
+      value = opCode === 0 ? modValue : this._applyItemTriggerOp(base, modValue, opCode);
+    }
+    if (!Number.isFinite(value)) return NaN;
+    return this._applyItemTriggerAbsNeg(
+      this._applyItemTriggerRounding(value, rounding),
+      absNeg
+    );
+  }
+
+  _executeItemCompareTrigger(trig, colorManager) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return false;
+    const left = this._getItemCompareSide(trig.type1, trig.itemId1, trig.mod1, trig.op1, trig.rounding1, trig.absNeg1);
+    const right = this._getItemCompareSide(trig.type2, trig.itemId2, trig.mod2, trig.op2, trig.rounding2, trig.absNeg2);
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+    const tolRaw = Number(trig.tolerance);
+    const tol = Number.isFinite(tolRaw) && tolRaw > 0 ? tolRaw : 0;
+    const diff = left - right;
+    let matched = false;
+    switch (parseInt(trig.compareOp ?? 0, 10) || 0) {
+      case 1: matched = diff > -tol; break;
+      case 2: matched = diff >= -tol; break;
+      case 3: matched = diff < tol; break;
+      case 4: matched = diff <= tol; break;
+      case 5: matched = Math.abs(diff) > tol; break;
+      default: matched = Math.abs(diff) <= tol; break;
+    }
+    const targetGroup = parseInt(matched ? trig.targetGroup : trig.falseGroup, 10) || 0;
+    if (targetGroup > 0) this._activateSpawnedGroup(targetGroup, colorManager);
+    return matched;
+  }
+
+  checkItemCompareTriggers(playerX, colorManager) {
+    while (this._itemCompareTriggerIdx < this._itemCompareTriggers.length) {
+      const trig = this._itemCompareTriggers[this._itemCompareTriggerIdx];
+      if (trig.x > playerX) break;
+      if (!trig.spawnTriggered && !trig.touchTriggered) {
+        this._executeItemCompareTrigger(trig, colorManager);
+      }
+      this._itemCompareTriggerIdx++;
+    }
+  }
+
+  checkTouchItemCompareTriggers(playerX, playerY, colorManager) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchItemCompareTriggerActivated ||= new Set();
+    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
+    const halfHitbox = 30 + playerHalfSize;
+    for (const trig of this._nearTrigs(this._itemCompareTriggers, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
+      if (this._touchItemCompareTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchItemCompareTriggerActivated.add(uid);
+        this._executeItemCompareTrigger(trig, colorManager);
+      }
+    }
+  }
+
+  resetItemCompareTriggers() {
+    this._itemCompareTriggerIdx = 0;
+    this._touchItemCompareTriggerActivated = new Set();
+  }
+
+  _executeItemPersistTrigger(trig, colorManager) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    if (trig.timer) return;
+    this._persistentItemIds ||= new Set();
+    const itemId = parseInt(trig.itemId ?? 0, 10) || 0;
+    if (!itemId && !trig.targetAll) return;
+    const ids = trig.targetAll ? [...this._persistentItemIds] : (itemId ? [itemId] : []);
+    if (trig.persistent) {
+      if (!trig.targetAll && itemId) this._persistentItemIds.add(itemId);
+    } else if (trig.targetAll) {
+      this._persistentItemIds.clear();
+    } else if (itemId) {
+      this._persistentItemIds.delete(itemId);
+    }
+    if (trig.reset) {
+      this._itemCounts ||= {};
+      for (const id of ids) {
+        if (!id) continue;
+        this._itemCounts[id] = 0;
+        this._checkCountTriggers(id, colorManager);
+      }
+      this._updateCounterLabels();
+    }
+  }
+
+  checkItemPersistTriggers(playerX, colorManager) {
+    while (this._itemPersistTriggerIdx < this._itemPersistTriggers.length) {
+      const trig = this._itemPersistTriggers[this._itemPersistTriggerIdx];
+      if (trig.x > playerX) break;
+      if (!trig.spawnTriggered && !trig.touchTriggered) {
+        this._executeItemPersistTrigger(trig, colorManager);
+      }
+      this._itemPersistTriggerIdx++;
+    }
+  }
+
+  checkTouchItemPersistTriggers(playerX, playerY, colorManager) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchItemPersistTriggerActivated ||= new Set();
+    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
+    const halfHitbox = 30 + playerHalfSize;
+    for (const trig of this._nearTrigs(this._itemPersistTriggers, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.itemId}`;
+      if (this._touchItemPersistTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchItemPersistTriggerActivated.add(uid);
+        this._executeItemPersistTrigger(trig, colorManager);
+      }
+    }
+  }
+
+  resetItemPersistTriggers() {
+    this._itemPersistTriggerIdx = 0;
+    this._touchItemPersistTriggerActivated = new Set();
+  }
+
+  getPersistentItemSnapshot() {
+    const snapshot = {};
+    if (!this._persistentItemIds) return snapshot;
+    for (const id of this._persistentItemIds) {
+      const numericId = parseInt(id, 10);
+      if (!numericId) continue;
+      snapshot[numericId] = parseInt(this._itemCounts?.[numericId] ?? 0, 10) || 0;
+    }
+    return snapshot;
+  }
+
+  restorePersistentItemSnapshot(snapshot) {
+    if (!snapshot || typeof snapshot !== "object") return;
+    this._itemCounts ||= {};
+    let changed = false;
+    for (const key of Object.keys(snapshot)) {
+      const numericId = parseInt(key, 10);
+      if (!numericId) continue;
+      const value = parseInt(snapshot[key], 10) || 0;
+      if (this._itemCounts[numericId] !== value) {
+        this._itemCounts[numericId] = value;
+        changed = true;
+      }
+    }
+    if (changed) this._updateCounterLabels();
   }
 
   resetRotateTriggers() {

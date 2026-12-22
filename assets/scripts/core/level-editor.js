@@ -714,12 +714,18 @@ class LevelEditor {
     this._level.resetCountTriggers?.();
     this._level.resetCollisionTriggers?.();
     this._level.resetInstantCountTriggers?.();
+    this._level.resetItemPersistTriggers?.();
+    this._level.resetItemEditTriggers?.();
+    this._level.resetItemCompareTriggers?.();
     this._level.resetTimeWarpTriggers();
     this._level.checkToggleTriggers?.(0);
+    this._level.checkItemPersistTriggers?.(0, this._colorManager);
     this._level.checkPickupTriggers?.(0, this._colorManager);
     this._level.checkCountTriggers?.(0, this._colorManager);
     this._level.checkCollisionTriggers?.(0);
     this._level.checkInstantCountTriggers?.(0, this._colorManager);
+    this._level.checkItemEditTriggers?.(0, this._colorManager);
+    this._level.checkItemCompareTriggers?.(0, this._colorManager);
     this._level.checkOnDeathTriggers?.(0);
     this._level.checkTouchTriggers?.(0);
     this._level.resetVisibility();
@@ -1642,6 +1648,27 @@ class LevelEditor {
                 this._level.checkTouchInstantCountTriggers(playerX, this._state.y, this._colorManager);
                 if (this._isDual && !this._state2.isDead) {
                     this._level.checkTouchInstantCountTriggers(playerX, this._state2.y, this._colorManager);
+                }
+            }
+            this._level.checkItemPersistTriggers?.(playerX, this._colorManager);
+            if (this._level.checkTouchItemPersistTriggers) {
+                this._level.checkTouchItemPersistTriggers(playerX, this._state.y, this._colorManager);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchItemPersistTriggers(playerX, this._state2.y, this._colorManager);
+                }
+            }
+            this._level.checkItemEditTriggers?.(playerX, this._colorManager);
+            if (this._level.checkTouchItemEditTriggers) {
+                this._level.checkTouchItemEditTriggers(playerX, this._state.y, this._colorManager);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchItemEditTriggers(playerX, this._state2.y, this._colorManager);
+                }
+            }
+            this._level.checkItemCompareTriggers?.(playerX, this._colorManager);
+            if (this._level.checkTouchItemCompareTriggers) {
+                this._level.checkTouchItemCompareTriggers(playerX, this._state.y, this._colorManager);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchItemCompareTriggers(playerX, this._state2.y, this._colorManager);
                 }
             }
             this._level.checkPulseTriggers(playerX);
@@ -3224,11 +3251,50 @@ class LevelEditor {
         saveData._raw["54"] = "90";
     }
 
+    const setRawDefault = (key, value) => {
+        saveData._raw[key] = String(value);
+        saveData._raw[String(key)] = String(value);
+    };
+
     if (numericObjectId === 1817) {
-        saveData._raw[80] = "1";
-        saveData._raw["80"] = "1";
-        saveData._raw[77] = "1";
-        saveData._raw["77"] = "1";
+        setRawDefault(80, "1");
+        setRawDefault(77, "1");
+    }
+
+    if (numericObjectId === 3619) {
+        setRawDefault(51, "1");
+        setRawDefault(80, "1");
+        setRawDefault(95, "2");
+        setRawDefault(476, "1");
+        setRawDefault(477, "1");
+        setRawDefault(478, "1");
+        setRawDefault(479, "1");
+        setRawDefault(480, "0");
+        setRawDefault(481, "1");
+        setRawDefault(482, "3");
+    }
+
+    if (numericObjectId === 3620) {
+        setRawDefault(51, "1");
+        setRawDefault(71, "2");
+        setRawDefault(80, "1");
+        setRawDefault(95, "2");
+        setRawDefault(476, "1");
+        setRawDefault(477, "1");
+        setRawDefault(479, "1");
+        setRawDefault(483, "1");
+        setRawDefault(484, "0");
+        setRawDefault(480, "3");
+        setRawDefault(481, "3");
+        setRawDefault(482, "0");
+    }
+
+    if (numericObjectId === 3641) {
+        setRawDefault(80, "1");
+        setRawDefault(491, "1");
+        setRawDefault(492, "0");
+        setRawDefault(493, "0");
+        setRawDefault(494, "0");
     }
 
     if (objectDef.textObject) {
@@ -6383,6 +6449,12 @@ class LevelEditor {
         this._openEditorStartPositionOptionsPopup(saveObj);
     } else if (this._isEditorCounterLabelId(saveObj.id)) {
         this._openEditorCounterLabelOptionsPopup(saveObj);
+    } else if (this._isEditorItemEditTriggerId(saveObj.id)) {
+        this._openEditorItemEditOptionsPopup(saveObj);
+    } else if (this._isEditorItemCompareTriggerId(saveObj.id)) {
+        this._openEditorItemCompareOptionsPopup(saveObj);
+    } else if (this._isEditorItemPersistTriggerId(saveObj.id)) {
+        this._openEditorItemPersistOptionsPopup(saveObj);
     } else if (this._isEditorItemTriggerId(saveObj.id)) {
         this._openEditorItemTriggerOptionsPopup(saveObj);
     } else if (this._isEditorTextObjectId(saveObj.id)) {
@@ -6408,14 +6480,29 @@ class LevelEditor {
   }
 
 
+  _isEditorItemEditTriggerId(id) {
+    return parseInt(id ?? 0, 10) === 3619;
+  }
+
+
+  _isEditorItemCompareTriggerId(id) {
+    return parseInt(id ?? 0, 10) === 3620;
+  }
+
+
+  _isEditorItemPersistTriggerId(id) {
+    return parseInt(id ?? 0, 10) === 3641;
+  }
+
+
   _isEditorItemTriggerId(id) {
-    return this._isEditorPickupTriggerId(id) || this._isEditorCountTriggerId(id) || this._isEditorInstantCountTriggerId(id);
+    return this._isEditorPickupTriggerId(id) || this._isEditorCountTriggerId(id) || this._isEditorInstantCountTriggerId(id) || this._isEditorItemEditTriggerId(id) || this._isEditorItemCompareTriggerId(id) || this._isEditorItemPersistTriggerId(id);
   }
 
 
   _getEditorItemTriggerItemId(saveObj) {
     const raw = saveObj?._raw || {};
-    const fallback = this._isEditorPickupTriggerId(saveObj?.id) ? 1 : 0;
+    const fallback = (this._isEditorPickupTriggerId(saveObj?.id) || this._isEditorItemPersistTriggerId(saveObj?.id)) ? 1 : 0;
     const value = parseInt(raw[80] ?? raw["80"] ?? fallback, 10);
     return Number.isFinite(value) ? Math.max(0, Math.min(9999, value)) : fallback;
   }
@@ -6437,14 +6524,14 @@ class LevelEditor {
     const raw = saveObj?._raw || {};
     const fallback = this._isEditorPickupTriggerId(saveObj?.id) ? 1 : 0;
     const value = parseInt(raw[77] ?? raw["77"] ?? fallback, 10);
-    return Number.isFinite(value) ? Math.max(0, Math.min(9999, value)) : fallback;
+    return Number.isFinite(value) ? Math.max(-9999, Math.min(9999, value)) : fallback;
   }
 
 
   _setEditorItemTriggerCount(saveObj, value) {
     if (!saveObj) return;
     const parsed = parseInt(value ?? 0, 10);
-    const count = Number.isFinite(parsed) ? Math.max(0, Math.min(9999, parsed)) : 0;
+    const count = Number.isFinite(parsed) ? Math.max(-9999, Math.min(9999, parsed)) : 0;
     saveObj._raw = saveObj._raw || {};
     saveObj._raw[77] = String(count);
     saveObj._raw["77"] = String(count);
@@ -6528,11 +6615,164 @@ class LevelEditor {
   }
 
 
+  _getEditorItemTriggerIdValue(saveObj, key, fallback = 0) {
+    const raw = saveObj?._raw || {};
+    const value = parseInt(raw[key] ?? raw[String(key)] ?? fallback, 10);
+    return Number.isFinite(value) ? Math.max(0, Math.min(9999, value)) : fallback;
+  }
+
+
+  _setEditorItemTriggerIdValue(saveObj, key, value) {
+    if (!saveObj) return;
+    const parsed = parseInt(value ?? 0, 10);
+    const id = Number.isFinite(parsed) ? Math.max(0, Math.min(9999, parsed)) : 0;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[key] = String(id);
+    saveObj._raw[String(key)] = String(id);
+    this._syncEditorItemTrigger(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _getEditorItemTriggerFloatValue(saveObj, key, fallback = 1, signed = true) {
+    const raw = saveObj?._raw || {};
+    const parsed = parseFloat(raw[key] ?? raw[String(key)] ?? fallback);
+    if (!Number.isFinite(parsed)) return fallback;
+    const min = signed ? -9999 : 0;
+    return Math.max(min, Math.min(9999, Math.round(parsed * 1000) / 1000));
+  }
+
+
+  _setEditorItemTriggerFloatValue(saveObj, key, value, fallback = 1, signed = true) {
+    if (!saveObj) return;
+    const parsed = parseFloat(value ?? fallback);
+    const min = signed ? -9999 : 0;
+    const next = Number.isFinite(parsed) ? Math.max(min, Math.min(9999, Math.round(parsed * 1000) / 1000)) : fallback;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[key] = String(next);
+    saveObj._raw[String(key)] = String(next);
+    this._syncEditorItemTrigger(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _getEditorItemTriggerOpValue(saveObj, key, fallback = 0, max = 4) {
+    const raw = saveObj?._raw || {};
+    const present = raw[key] !== undefined || raw[String(key)] !== undefined;
+    if (!present) return fallback;
+    const parsed = parseInt(raw[key] ?? raw[String(key)], 10);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.max(0, Math.min(max, parsed));
+  }
+
+
+  _setEditorItemTriggerOpValue(saveObj, key, value, fallback = 0, max = 4) {
+    if (!saveObj) return;
+    const parsed = parseInt(value ?? fallback, 10);
+    const op = Number.isFinite(parsed) ? Math.max(0, Math.min(max, parsed)) : fallback;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[key] = String(op);
+    saveObj._raw[String(key)] = String(op);
+    this._syncEditorItemTrigger(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _getEditorItemTriggerTypeValue(saveObj, key, fallback = 1) {
+    const raw = saveObj?._raw || {};
+    const present = raw[key] !== undefined || raw[String(key)] !== undefined;
+    if (!present) return fallback;
+    const parsed = parseInt(raw[key] ?? raw[String(key)], 10);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.max(0, Math.min(5, parsed));
+  }
+
+
+  _setEditorItemTriggerTypeValue(saveObj, key, value, fallback = 1) {
+    if (!saveObj) return;
+    const parsed = parseInt(value ?? fallback, 10);
+    const type = Number.isFinite(parsed) ? Math.max(0, Math.min(5, parsed)) : fallback;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[key] = String(type);
+    saveObj._raw[String(key)] = String(type);
+    this._syncEditorItemTrigger(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _getEditorItemCompareGroup(saveObj, key, fallback = 0) {
+    const raw = saveObj?._raw || {};
+    return this._parseEditorSingleGroupId(raw[key] ?? raw[String(key)], fallback);
+  }
+
+
+  _setEditorItemCompareFalseGroup(saveObj, value) {
+    if (!saveObj) return;
+    const group = Math.max(0, this._parseEditorSingleGroupId(value, 0));
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[71] = String(group);
+    saveObj._raw["71"] = String(group);
+    const linkedId = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : window.editorSelectedObject;
+    for (const trig of this._level?._itemCompareTriggers || []) {
+      if (trig && trig.uid === linkedId) trig.falseGroup = group;
+    }
+    this._syncEditorItemTrigger(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _getNextFreeEditorItemId() {
+    const used = new Set();
+    const add = (value) => {
+      const n = parseInt(value, 10);
+      if (Number.isFinite(n) && n > 0) used.add(n);
+    };
+    const objects = Array.isArray(window.levelObjects) ? window.levelObjects : [];
+    for (const obj of objects) {
+      if (!obj || obj.id === undefined || obj.id === null) continue;
+      const id = parseInt(obj.id, 10);
+      const raw = obj._raw || {};
+      const val = (key) => raw[key] ?? raw[String(key)];
+      if ([1615, 1817, 1611, 1811, 3641].includes(id)) {
+        add(val(80));
+      } else if (id === 3619) {
+        add(val(80));
+        add(val(95));
+        add(val(51));
+      } else if (id === 3620) {
+        add(val(80));
+        add(val(95));
+      }
+    }
+    for (let candidate = 1; candidate <= 9999; candidate++) {
+      if (!used.has(candidate)) return candidate;
+    }
+    return 9999;
+  }
+
+
   _syncEditorItemTrigger(saveObj) {
     if (!saveObj) return;
     const linkedId = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : window.editorSelectedObject;
     const itemId = this._getEditorItemTriggerItemId(saveObj);
     const count = this._getEditorItemTriggerCount(saveObj);
+    const raw = saveObj._raw || {};
+    const rawVal = (key) => raw[key] ?? raw[String(key)];
+    const hasRaw = (key) => {
+      const value = rawVal(key);
+      return value !== undefined && value !== null && value !== "";
+    };
+    const rawInt = (key, fallback) => {
+      if (!hasRaw(key)) return fallback;
+      const value = parseInt(rawVal(key), 10);
+      return Number.isFinite(value) ? value : fallback;
+    };
+    const rawFloat = (key, fallback) => {
+      if (!hasRaw(key)) return fallback;
+      const value = parseFloat(rawVal(key));
+      return Number.isFinite(value) ? value : fallback;
+    };
+    const clampRaw = (value, lo, hi, fallback) => Number.isFinite(value) ? Math.max(lo, Math.min(hi, value)) : fallback;
     if (this._isEditorPickupTriggerId(saveObj.id)) {
       const pickupMode = this._getEditorPickupMode(saveObj);
       for (const trig of this._level?._pickupTriggers || []) {
@@ -6555,6 +6795,59 @@ class LevelEditor {
         trig.itemId = itemId;
         trig.targetCount = count;
         trig.comparison = this._getEditorItemTriggerComparison(saveObj);
+      }
+    } else if (this._isEditorItemEditTriggerId(saveObj.id)) {
+      const fields = {
+        itemId1: this._getEditorItemTriggerIdValue(saveObj, 80, 0),
+        itemId2: this._getEditorItemTriggerIdValue(saveObj, 95, 0),
+        targetItemId: this._getEditorItemTriggerIdValue(saveObj, 51, 0),
+        type1: clampRaw(rawInt(476, 1), 0, 5, 1),
+        type2: clampRaw(rawInt(477, 1), 0, 5, 1),
+        targetType: clampRaw(rawInt(478, 1), 0, 5, 1),
+        mod: rawFloat(479, 1),
+        assignOp: clampRaw(rawInt(480, 0), 0, 4, 0),
+        op1: clampRaw(rawInt(481, 1), 0, 4, 1),
+        op2: clampRaw(rawInt(482, 3), 0, 4, 3),
+        absNeg1: clampRaw(rawInt(578, 0), 0, 2, 0),
+        absNeg2: clampRaw(rawInt(579, 0), 0, 2, 0),
+        rounding1: clampRaw(rawInt(485, 0), 0, 3, 0),
+        rounding2: clampRaw(rawInt(486, 0), 0, 3, 0)
+      };
+      for (const trig of this._level?._itemEditTriggers || []) {
+        if (trig && trig.uid === linkedId) Object.assign(trig, fields);
+      }
+    } else if (this._isEditorItemCompareTriggerId(saveObj.id)) {
+      const fields = {
+        itemId1: this._getEditorItemTriggerIdValue(saveObj, 80, 0),
+        itemId2: this._getEditorItemTriggerIdValue(saveObj, 95, 0),
+        type1: clampRaw(rawInt(476, 1), 0, 5, 1),
+        type2: clampRaw(rawInt(477, 1), 0, 5, 1),
+        mod1: rawFloat(479, 1),
+        mod2: rawFloat(483, 1),
+        targetGroup: this._getEditorTriggerTargetGroup(saveObj),
+        falseGroup: this._getEditorItemCompareGroup(saveObj, 71, 0),
+        tolerance: Math.max(0, rawFloat(484, 0)),
+        op1: clampRaw(rawInt(480, 3), 0, 4, 3),
+        op2: clampRaw(rawInt(481, 3), 0, 4, 3),
+        compareOp: clampRaw(rawInt(482, 0), 0, 5, 0),
+        absNeg1: clampRaw(rawInt(578, 0), 0, 2, 0),
+        absNeg2: clampRaw(rawInt(579, 0), 0, 2, 0),
+        rounding1: clampRaw(rawInt(485, 0), 0, 3, 0),
+        rounding2: clampRaw(rawInt(486, 0), 0, 3, 0)
+      };
+      for (const trig of this._level?._itemCompareTriggers || []) {
+        if (trig && trig.uid === linkedId) Object.assign(trig, fields);
+      }
+    } else if (this._isEditorItemPersistTriggerId(saveObj.id)) {
+      const fields = {
+        itemId,
+        timer: String(rawVal(494) ?? "0") === "1",
+        persistent: String(rawVal(491) ?? "0") === "1",
+        targetAll: String(rawVal(492) ?? "0") === "1",
+        reset: String(rawVal(493) ?? "0") === "1"
+      };
+      for (const trig of this._level?._itemPersistTriggers || []) {
+        if (trig && trig.uid === linkedId) Object.assign(trig, fields);
       }
     }
     this._level?._updateCounterLabels?.();
@@ -6696,6 +6989,7 @@ class LevelEditor {
     updateList(this._level?._toggleTriggers);
     updateList(this._level?._countTriggers);
     updateList(this._level?._instantCountTriggers);
+    updateList(this._level?._itemCompareTriggers);
     this._syncEditorToggleOrbColliders(saveObj);
     this._refreshSelectedTriggerTargetLabel();
     this._level?.updateTriggerEditorVisuals?.();
@@ -6729,6 +7023,10 @@ class LevelEditor {
         if (rawKey === "104") trigger.multiActivate = !!enabled;
         if (rawKey === "302") trigger.lockCameraX = !!enabled;
         if (rawKey === "303") trigger.lockCameraY = !!enabled;
+        if (rawKey === "491") trigger.persistent = !!enabled;
+        if (rawKey === "492") trigger.targetAll = !!enabled;
+        if (rawKey === "493") trigger.reset = !!enabled;
+        if (rawKey === "494") trigger.timer = !!enabled;
       }
     };
     updateList(this._level?._colorTriggers);
@@ -6743,6 +7041,9 @@ class LevelEditor {
     updateList(this._level?._pickupTriggers);
     updateList(this._level?._countTriggers);
     updateList(this._level?._instantCountTriggers);
+    updateList(this._level?._itemEditTriggers);
+    updateList(this._level?._itemCompareTriggers);
+    updateList(this._level?._itemPersistTriggers);
     this._syncEditorToggleOrbColliders(saveObj);
     this._level?.updateTriggerEditorVisuals?.();
     this._recordEditorHistory();
@@ -7843,6 +8144,9 @@ class LevelEditor {
     updateList(this._level?._pickupTriggers);
     updateList(this._level?._countTriggers);
     updateList(this._level?._instantCountTriggers);
+    updateList(this._level?._itemEditTriggers);
+    updateList(this._level?._itemCompareTriggers);
+    updateList(this._level?._itemPersistTriggers);
 
     if (this._level?.updateTriggerEditorVisuals) this._level.updateTriggerEditorVisuals();
     this._recordEditorHistory();
@@ -8486,8 +8790,9 @@ class LevelEditor {
     };
     const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
 
-    const makeStepperInput = ({ x, y, label, getValue, setValue, decimal = false }) => {
-      inner.add(this.add.bitmapText(x, y - 56, "goldFont", label, 27).setOrigin(0.5));
+    const makeStepperInput = ({ x, y, label, getValue, setValue, decimal = false, signed = false, onPick = null }) => {
+      const labelText = this.add.bitmapText(x, y - 56, "goldFont", label, 27).setOrigin(0.5);
+      inner.add(labelText);
       const inputW = 102;
       const inputH = 58;
       const bg = this.add.graphics();
@@ -8500,13 +8805,15 @@ class LevelEditor {
       let valueText = String(getValue());
       let beforeFocus = valueText;
       const normalize = (raw) => {
+        const min = signed ? -9999 : 0;
         if (decimal) {
           const parsed = parseFloat(String(raw ?? "").replace(",", "."));
           if (!Number.isFinite(parsed)) return 0;
-          return Math.max(0, Math.min(9999, Math.round(parsed * 1000) / 1000));
+          return Math.max(min, Math.min(9999, Math.round(parsed * 1000) / 1000));
         }
-        return Math.max(0, Math.min(9999, parseInt(raw, 10) || 0));
+        return Math.max(min, Math.min(9999, parseInt(raw, 10) || 0));
       };
+      const maxLength = decimal ? (signed ? 10 : 8) : 5;
       const render = () => {
         bg.clear();
         bg.fillStyle(0x000000, 0.43);
@@ -8552,13 +8859,23 @@ class LevelEditor {
           if (!focused) return false;
           if (event.key === "Enter") blur(true);
           else if (event.key === "Backspace") { valueText = valueText.slice(0, -1); render(); }
-          else if (decimal && event.key === "." && !valueText.includes(".") && valueText.length < 7) { valueText += "."; render(); }
-          else if (/^[0-9]$/.test(event.key) && valueText.length < (decimal ? 7 : 5)) { valueText += event.key; render(); }
+          else if (signed && event.key === "-" && valueText.length === 0) { valueText = "-"; render(); }
+          else if (decimal && event.key === "." && !valueText.includes(".") && valueText.length < maxLength) { valueText += "."; render(); }
+          else if (/^[0-9]$/.test(event.key) && valueText.length < maxLength) { valueText += event.key; render(); }
           else if (event.key.length !== 1) return false;
           return true;
         },
         render
       };
+      if (onPick) {
+        const plusBtn = this.add.image(x + (labelText.width / 2) + 42, y - 56, "GJ_GameSheet03", "GJ_plus2Btn_001.png").setScale(0.52).setInteractive();
+        inner.add(plusBtn);
+        this._makeBouncyButton(plusBtn, 0.52, () => {
+          blurAll(true);
+          onPick();
+          render();
+        });
+      }
       focusedInputs.push(entry);
       render();
       return entry;
@@ -8619,12 +8936,14 @@ class LevelEditor {
         y: -135,
         label: "Item ID",
         getValue: () => this._getEditorItemTriggerItemId(saveObj),
-        setValue: (value) => this._setEditorItemTriggerItemId(saveObj, value)
+        setValue: (value) => this._setEditorItemTriggerItemId(saveObj, value),
+        onPick: () => this._setEditorItemTriggerItemId(saveObj, this._getNextFreeEditorItemId())
       });
       makeStepperInput({
         x: 0,
         y: -135,
         label: "Count",
+        signed: true,
         getValue: () => this._getEditorItemTriggerCount(saveObj),
         setValue: (value) => this._setEditorItemTriggerCount(saveObj, value)
       });
@@ -8665,12 +8984,14 @@ class LevelEditor {
         y: -135,
         label: "Item ID",
         getValue: () => this._getEditorItemTriggerItemId(saveObj),
-        setValue: (value) => this._setEditorItemTriggerItemId(saveObj, value)
+        setValue: (value) => this._setEditorItemTriggerItemId(saveObj, value),
+        onPick: () => this._setEditorItemTriggerItemId(saveObj, this._getNextFreeEditorItemId())
       });
       makeStepperInput({
         x: 0,
         y: -135,
         label: "Target Count",
+        signed: true,
         getValue: () => this._getEditorItemTriggerCount(saveObj),
         setValue: (value) => this._setEditorItemTriggerCount(saveObj, value)
       });
@@ -8745,6 +9066,523 @@ class LevelEditor {
   }
 
 
+  _makeEditorTriggerStepperInput(inner, focusedInputs, { x, y, label, getValue, setValue, decimal = false, signed = false, onPick = null }) {
+    const sw = screenWidth;
+    const sh = screenHeight;
+    const labelText = this.add.bitmapText(x, y - 56, "goldFont", label, 27).setOrigin(0.5);
+    inner.add(labelText);
+    const inputW = 102;
+    const inputH = 58;
+    const bg = this.add.graphics();
+    const text = this.add.bitmapText(x, y, "bigFont", "", 32).setOrigin(0.5).setTint(0xffffff);
+    const hit = this.add.rectangle(x, y, inputW, inputH + 4, 0xffffff, 0.001).setOrigin(0.5).setInteractive();
+    const leftArrow = this.add.image(x - 88, y + 1, "GJ_GameSheet03", "edit_leftBtn_001.png").setScale(0.9).setInteractive();
+    const rightArrow = this.add.image(x + 88, y + 1, "GJ_GameSheet03", "edit_leftBtn_001.png").setScale(0.9).setFlipX(true).setInteractive();
+    inner.add([bg, text, hit, leftArrow, rightArrow]);
+    let focused = false;
+    let valueText = String(getValue());
+    let beforeFocus = valueText;
+    const normalize = (raw) => {
+      const min = signed ? -9999 : 0;
+      if (decimal) {
+        const parsed = parseFloat(String(raw ?? "").replace(",", "."));
+        if (!Number.isFinite(parsed)) return 0;
+        return Math.max(min, Math.min(9999, Math.round(parsed * 1000) / 1000));
+      }
+      return Math.max(min, Math.min(9999, parseInt(raw, 10) || 0));
+    };
+    const maxLength = decimal ? (signed ? 10 : 8) : 5;
+    const render = () => {
+      bg.clear();
+      bg.fillStyle(0x000000, 0.43);
+      bg.fillRoundedRect(x - inputW / 2, y - inputH / 2, inputW, inputH, 10);
+      if (!focused) valueText = String(normalize(getValue()));
+      text.setText(`${focused ? valueText : String(normalize(getValue()))}${focused ? "|" : ""}`);
+    };
+    const blurAllInputs = (commitValue = false) => focusedInputs.forEach(input => input.blur(commitValue));
+    const commit = () => { setValue(normalize(valueText)); render(); };
+    const blur = (commitValue = false) => {
+      if (!focused) return;
+      if (commitValue) commit();
+      focused = false;
+      if (!focusedInputs.some(input => input !== entry && input.focused())) this._editorTextInputFocused = false;
+      render();
+    };
+    const cancel = () => {
+      if (!focused) return;
+      valueText = beforeFocus;
+      focused = false;
+      if (!focusedInputs.some(input => input !== entry && input.focused())) this._editorTextInputFocused = false;
+      render();
+    };
+    const focus = (pointer) => {
+      blurAllInputs(true);
+      valueText = String(normalize(getValue()));
+      beforeFocus = valueText;
+      focused = true;
+      this._editorTextInputFocused = true;
+      render();
+      pointer?.event?.preventDefault?.();
+      pointer?.event?.stopPropagation?.();
+    };
+    const isInside = (pointer) => Math.abs(pointer.x - (sw / 2 + x)) <= inputW / 2 && Math.abs(pointer.y - (sh / 2 + 6 + y)) <= (inputH + 4) / 2;
+    const stepValue = (delta) => { blur(true); setValue(normalize(getValue()) + delta); render(); };
+    hit.on("pointerdown", focus);
+    this._makeBouncyButton(leftArrow, 0.9, () => stepValue(-1));
+    this._makeBouncyButton(rightArrow, 0.9, () => stepValue(1));
+    const entry = {
+      focused: () => focused,
+      blur,
+      cancel,
+      isInside,
+      handleKey: (event) => {
+        if (!focused) return false;
+        if (event.key === "Enter") blur(true);
+        else if (event.key === "Backspace") { valueText = valueText.slice(0, -1); render(); }
+        else if (signed && event.key === "-" && valueText.length === 0) { valueText = "-"; render(); }
+        else if (decimal && event.key === "." && !valueText.includes(".") && valueText.length < maxLength) { valueText += "."; render(); }
+        else if (/^[0-9]$/.test(event.key) && valueText.length < maxLength) { valueText += event.key; render(); }
+        else if (event.key.length !== 1) return false;
+        return true;
+      },
+      render
+    };
+    if (onPick) {
+      const plusBtn = this.add.image(x + (labelText.width / 2) + 42, y - 56, "GJ_GameSheet03", "GJ_plus2Btn_001.png").setScale(0.52).setInteractive();
+      inner.add(plusBtn);
+      this._makeBouncyButton(plusBtn, 0.52, () => {
+        blurAllInputs(true);
+        onPick();
+        render();
+      });
+    }
+    focusedInputs.push(entry);
+    render();
+    return entry;
+  }
+
+
+  _makeEditorTriggerToggleRow(inner, x, y, label, getChecked, onToggle) {
+    const row = this.add.container(x, y);
+    const check = this.add.image(0, 0, "GJ_GameSheet03", "GJ_checkOff_001.png").setScale(0.82).setInteractive();
+    const text = this.add.bitmapText(42, -2, "bigFont", label, 23).setOrigin(0, 0.5).setInteractive();
+    row.add([check, text]);
+    inner.add(row);
+    const entry = {
+      refresh: () => {
+        const checked = !!getChecked();
+        check.setTexture("GJ_GameSheet03", checked ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png");
+      }
+    };
+    const toggle = () => {
+      onToggle?.();
+      entry.refresh();
+    };
+    this._makeBouncyButton(check, 0.82, toggle);
+    text.on("pointerdown", toggle);
+    entry.refresh();
+    return entry;
+  }
+
+
+  _openEditorItemEditOptionsPopup(saveObj) {
+    if (!saveObj) return;
+    this._closeEditorObjectOptionsPopup();
+
+    const sw = screenWidth;
+    const sh = screenHeight;
+    const panelW = 1040;
+    const panelH = 610;
+    const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
+    this._editorObjectOptionsPopup = root;
+
+    const blocker = this.add.rectangle(0, 0, sw, sh, 0x000000, 0.45).setOrigin(0).setInteractive();
+    root.add(blocker);
+
+    const inner = this.add.container(sw / 2, sh / 2 + 6);
+    root.add(inner);
+
+    const corner = this.textures.exists("GJ_square01") ? this.textures.get("GJ_square01").source[0].width * 0.325 : 24;
+    inner.add(this._drawScale9(0, 0, panelW, panelH, "GJ_square01", corner, 0xffffff, 1));
+    inner.add(this.add.bitmapText(0, -(panelH / 2) + 42, "bigFont", "Item Edit Trigger", 34).setOrigin(0.5));
+
+    const focusedInputs = [];
+    const stopInputEvent = (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      event?.stopImmediatePropagation?.();
+    };
+    const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
+
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: -365, y: -165, label: "Target ID",
+      getValue: () => this._getEditorItemTriggerIdValue(saveObj, 51, 1),
+      setValue: (value) => this._setEditorItemTriggerIdValue(saveObj, 51, value),
+      onPick: () => this._setEditorItemTriggerIdValue(saveObj, 51, this._getNextFreeEditorItemId())
+    });
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: -125, y: -165, label: "Item ID 1",
+      getValue: () => this._getEditorItemTriggerIdValue(saveObj, 80, 1),
+      setValue: (value) => this._setEditorItemTriggerIdValue(saveObj, 80, value),
+      onPick: () => this._setEditorItemTriggerIdValue(saveObj, 80, this._getNextFreeEditorItemId())
+    });
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: 125, y: -165, label: "Item ID 2",
+      getValue: () => this._getEditorItemTriggerIdValue(saveObj, 95, 1),
+      setValue: (value) => this._setEditorItemTriggerIdValue(saveObj, 95, value),
+      onPick: () => this._setEditorItemTriggerIdValue(saveObj, 95, this._getNextFreeEditorItemId())
+    });
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: 365, y: -165, label: "Mod", decimal: true, signed: true,
+      getValue: () => this._getEditorItemTriggerFloatValue(saveObj, 479, 1, true),
+      setValue: (value) => this._setEditorItemTriggerFloatValue(saveObj, 479, value, 1, true)
+    });
+
+    const makeOpRow = (headingY, toggleY, xs, defs, getValue, setValue) => {
+      inner.add(this.add.bitmapText(0, headingY, "goldFont", headingLabel, 24).setOrigin(0.5));
+      const entries = [];
+      defs.forEach((def, index) => {
+        const entry = this._makeEditorTriggerToggleRow(
+          inner, xs[index], toggleY, def.label,
+          () => getValue() === def.code,
+          () => {
+            blurAll(true);
+            setValue(def.code);
+            for (const item of entries) item.refresh();
+          }
+        );
+        entries.push(entry);
+      });
+      return entries;
+    };
+
+    let headingLabel = "Assignment";
+    makeOpRow(-98, -52, [-220, -110, 0, 110, 220], [
+      { label: "=", code: 0 }, { label: "+", code: 1 }, { label: "-", code: 2 }, { label: "x", code: 3 }, { label: "/", code: 4 }
+    ], () => this._getEditorItemTriggerOpValue(saveObj, 480, 0, 4), (code) => this._setEditorItemTriggerOpValue(saveObj, 480, code, 0, 4));
+
+    headingLabel = "Parameter";
+    makeOpRow(-16, 28, [-165, -55, 55, 165], [
+      { label: "+", code: 1 }, { label: "-", code: 2 }, { label: "x", code: 3 }, { label: "/", code: 4 }
+    ], () => this._getEditorItemTriggerOpValue(saveObj, 481, 1, 4), (code) => this._setEditorItemTriggerOpValue(saveObj, 481, code, 1, 4));
+
+    headingLabel = "Modifier";
+    makeOpRow(72, 116, [-60, 60], [{ label: "x", code: 3 }, { label: "/", code: 4 }],
+      () => this._getEditorItemTriggerOpValue(saveObj, 482, 3, 4), (code) => this._setEditorItemTriggerOpValue(saveObj, 482, code, 3, 4));
+
+    let touchToggle = null;
+    let spawnToggle = null;
+    touchToggle = this._makeEditorTriggerToggleRow(inner, -160, 176, "Touch Trigger",
+      () => this._getEditorTriggerBool(saveObj, 11),
+      () => {
+        blurAll(true);
+        const next = !this._getEditorTriggerBool(saveObj, 11);
+        if (next && this._isEditorTriggerSpawnTriggered(saveObj)) this._setEditorTriggerSpawnTriggered(saveObj, false);
+        this._setEditorTriggerBool(saveObj, 11, next);
+        touchToggle.refresh();
+        spawnToggle.refresh();
+      });
+    spawnToggle = this._makeEditorTriggerToggleRow(inner, 90, 176, "Spawn Trigger",
+      () => this._isEditorTriggerSpawnTriggered(saveObj),
+      () => {
+        blurAll(true);
+        const next = !this._isEditorTriggerSpawnTriggered(saveObj);
+        if (next && this._getEditorTriggerBool(saveObj, 11)) this._setEditorTriggerBool(saveObj, 11, false);
+        this._setEditorTriggerSpawnTriggered(saveObj, next);
+        touchToggle.refresh();
+        spawnToggle.refresh();
+      });
+
+    this._editorGroupInputPointerDownHandler = (pointer) => {
+      if (!this._editorObjectOptionsPopup) return;
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.isInside(pointer)) return;
+      focusedInput.blur(true);
+    };
+    this.input.on("pointerdown", this._editorGroupInputPointerDownHandler);
+
+    this._editorObjectOptionsKeyHandler = (event) => {
+      if (!this._editorObjectOptionsPopup) return;
+      if (event.key === "Escape") {
+        const focusedInput = focusedInputs.find(entry => entry.focused());
+        if (focusedInput) focusedInput.cancel();
+        else this._closeEditorObjectOptionsPopup();
+        stopInputEvent(event);
+        return;
+      }
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.handleKey(event)) stopInputEvent(event);
+    };
+    window.addEventListener("keydown", this._editorObjectOptionsKeyHandler);
+
+    for (const input of focusedInputs) input.render?.();
+    this._makeEditorOkButton(inner, 0, (panelH / 2) - 48, "OK", () => {
+      blurAll(true);
+      this._closeEditorObjectOptionsPopup();
+    });
+  }
+
+
+  _openEditorItemCompareOptionsPopup(saveObj) {
+    if (!saveObj) return;
+    this._closeEditorObjectOptionsPopup();
+
+    const sw = screenWidth;
+    const sh = screenHeight;
+    const panelW = 1040;
+    const panelH = 620;
+    const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
+    this._editorObjectOptionsPopup = root;
+
+    const blocker = this.add.rectangle(0, 0, sw, sh, 0x000000, 0.45).setOrigin(0).setInteractive();
+    root.add(blocker);
+
+    const inner = this.add.container(sw / 2, sh / 2 + 6);
+    root.add(inner);
+
+    const corner = this.textures.exists("GJ_square01") ? this.textures.get("GJ_square01").source[0].width * 0.325 : 24;
+    inner.add(this._drawScale9(0, 0, panelW, panelH, "GJ_square01", corner, 0xffffff, 1));
+    inner.add(this.add.bitmapText(0, -(panelH / 2) + 42, "bigFont", "Item Compare Trigger", 34).setOrigin(0.5));
+
+    const focusedInputs = [];
+    const stopInputEvent = (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      event?.stopImmediatePropagation?.();
+    };
+    const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
+
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: -360, y: -170, label: "Item ID 1",
+      getValue: () => this._getEditorItemTriggerIdValue(saveObj, 80, 1),
+      setValue: (value) => this._setEditorItemTriggerIdValue(saveObj, 80, value),
+      onPick: () => this._setEditorItemTriggerIdValue(saveObj, 80, this._getNextFreeEditorItemId())
+    });
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: -120, y: -170, label: "Mod 1", decimal: true, signed: true,
+      getValue: () => this._getEditorItemTriggerFloatValue(saveObj, 479, 1, true),
+      setValue: (value) => this._setEditorItemTriggerFloatValue(saveObj, 479, value, 1, true)
+    });
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: 120, y: -170, label: "Item ID 2",
+      getValue: () => this._getEditorItemTriggerIdValue(saveObj, 95, 1),
+      setValue: (value) => this._setEditorItemTriggerIdValue(saveObj, 95, value),
+      onPick: () => this._setEditorItemTriggerIdValue(saveObj, 95, this._getNextFreeEditorItemId())
+    });
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: 360, y: -170, label: "Mod 2", decimal: true, signed: true,
+      getValue: () => this._getEditorItemTriggerFloatValue(saveObj, 483, 1, true),
+      setValue: (value) => this._setEditorItemTriggerFloatValue(saveObj, 483, value, 1, true)
+    });
+
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: -300, y: -66, label: "True Group ID",
+      getValue: () => this._getEditorTriggerTargetGroup(saveObj),
+      setValue: (value) => this._setEditorTriggerTargetGroup(saveObj, value)
+    });
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: 0, y: -66, label: "False Group ID",
+      getValue: () => this._getEditorItemCompareGroup(saveObj, 71, 0),
+      setValue: (value) => this._setEditorItemCompareFalseGroup(saveObj, value)
+    });
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: 300, y: -66, label: "Tolerance", decimal: true, signed: false,
+      getValue: () => this._getEditorItemTriggerFloatValue(saveObj, 484, 0, false),
+      setValue: (value) => this._setEditorItemTriggerFloatValue(saveObj, 484, value, 0, false)
+    });
+
+    const makeOpToggleRow = (headingLabel, headingY, toggleY, xs, defs, getValue, setValue) => {
+      inner.add(this.add.bitmapText(0, headingY, "goldFont", headingLabel, 24).setOrigin(0.5));
+      const entries = [];
+      defs.forEach((def, index) => {
+        const entry = this._makeEditorTriggerToggleRow(
+          inner, xs[index], toggleY, def.label,
+          () => getValue() === def.code,
+          () => {
+            blurAll(true);
+            setValue(def.code);
+            for (const item of entries) item.refresh();
+          }
+        );
+        entries.push(entry);
+      });
+      return entries;
+    };
+
+    makeOpToggleRow("Comparison", -20, 14, [-375, -225, -75, 75, 225, 375], [
+      { label: "==", code: 0 }, { label: ">", code: 1 }, { label: ">=", code: 2 }, { label: "<", code: 3 }, { label: "<=", code: 4 }, { label: "!=", code: 5 }
+    ], () => this._getEditorItemTriggerOpValue(saveObj, 482, 0, 5), (code) => this._setEditorItemTriggerOpValue(saveObj, 482, code, 0, 5));
+
+    const compareOps = [{ label: "+", code: 1 }, { label: "-", code: 2 }, { label: "x", code: 3 }, { label: "/", code: 4 }];
+    makeOpToggleRow("Mod 1 Operator", 48, 84, [-210, -70, 70, 210], compareOps,
+      () => this._getEditorItemTriggerOpValue(saveObj, 480, 3, 4), (code) => this._setEditorItemTriggerOpValue(saveObj, 480, code, 3, 4));
+    makeOpToggleRow("Mod 2 Operator", 118, 154, [-210, -70, 70, 210], compareOps,
+      () => this._getEditorItemTriggerOpValue(saveObj, 481, 3, 4), (code) => this._setEditorItemTriggerOpValue(saveObj, 481, code, 3, 4));
+
+    let touchToggle = null;
+    let spawnToggle = null;
+    touchToggle = this._makeEditorTriggerToggleRow(inner, -170, 194, "Touch Trigger",
+      () => this._getEditorTriggerBool(saveObj, 11),
+      () => {
+        blurAll(true);
+        const next = !this._getEditorTriggerBool(saveObj, 11);
+        if (next && this._isEditorTriggerSpawnTriggered(saveObj)) this._setEditorTriggerSpawnTriggered(saveObj, false);
+        this._setEditorTriggerBool(saveObj, 11, next);
+        touchToggle.refresh();
+        spawnToggle.refresh();
+      });
+    spawnToggle = this._makeEditorTriggerToggleRow(inner, 90, 194, "Spawn Trigger",
+      () => this._isEditorTriggerSpawnTriggered(saveObj),
+      () => {
+        blurAll(true);
+        const next = !this._isEditorTriggerSpawnTriggered(saveObj);
+        if (next && this._getEditorTriggerBool(saveObj, 11)) this._setEditorTriggerBool(saveObj, 11, false);
+        this._setEditorTriggerSpawnTriggered(saveObj, next);
+        touchToggle.refresh();
+        spawnToggle.refresh();
+      });
+
+    this._editorGroupInputPointerDownHandler = (pointer) => {
+      if (!this._editorObjectOptionsPopup) return;
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.isInside(pointer)) return;
+      focusedInput.blur(true);
+    };
+    this.input.on("pointerdown", this._editorGroupInputPointerDownHandler);
+
+    this._editorObjectOptionsKeyHandler = (event) => {
+      if (!this._editorObjectOptionsPopup) return;
+      if (event.key === "Escape") {
+        const focusedInput = focusedInputs.find(entry => entry.focused());
+        if (focusedInput) focusedInput.cancel();
+        else this._closeEditorObjectOptionsPopup();
+        stopInputEvent(event);
+        return;
+      }
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.handleKey(event)) stopInputEvent(event);
+    };
+    window.addEventListener("keydown", this._editorObjectOptionsKeyHandler);
+
+    for (const input of focusedInputs) input.render?.();
+    this._makeEditorOkButton(inner, 0, (panelH / 2) - 48, "OK", () => {
+      blurAll(true);
+      this._closeEditorObjectOptionsPopup();
+    });
+  }
+
+
+  _openEditorItemPersistOptionsPopup(saveObj) {
+    if (!saveObj) return;
+    this._closeEditorObjectOptionsPopup();
+
+    const sw = screenWidth;
+    const sh = screenHeight;
+    const panelW = 720;
+    const panelH = 560;
+    const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
+    this._editorObjectOptionsPopup = root;
+
+    const blocker = this.add.rectangle(0, 0, sw, sh, 0x000000, 0.45).setOrigin(0).setInteractive();
+    root.add(blocker);
+
+    const inner = this.add.container(sw / 2, sh / 2 + 6);
+    root.add(inner);
+
+    const corner = this.textures.exists("GJ_square01") ? this.textures.get("GJ_square01").source[0].width * 0.325 : 24;
+    inner.add(this._drawScale9(0, 0, panelW, panelH, "GJ_square01", corner, 0xffffff, 1));
+    inner.add(this.add.bitmapText(0, -(panelH / 2) + 42, "bigFont", "Persistent Item Trigger", 32).setOrigin(0.5));
+
+    const focusedInputs = [];
+    const stopInputEvent = (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      event?.stopImmediatePropagation?.();
+    };
+    const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
+
+    this._makeEditorTriggerStepperInput(inner, focusedInputs, {
+      x: 0, y: -145, label: "Item ID",
+      getValue: () => this._getEditorItemTriggerItemId(saveObj),
+      setValue: (value) => this._setEditorItemTriggerItemId(saveObj, value),
+      onPick: () => this._setEditorItemTriggerItemId(saveObj, this._getNextFreeEditorItemId())
+    });
+
+    inner.add(this.add.bitmapText(0, -82, "goldFont", "Options", 25).setOrigin(0.5));
+
+    const makeBoolToggle = (x, y, label, key) => this._makeEditorTriggerToggleRow(
+      inner, x, y, label,
+      () => this._getEditorTriggerBool(saveObj, key),
+      () => {
+        blurAll(true);
+        this._setEditorTriggerBool(saveObj, key, !this._getEditorTriggerBool(saveObj, key));
+      }
+    );
+
+    makeBoolToggle(-230, -34, "Persistent", 491);
+    makeBoolToggle(20, -34, "Reset", 493);
+    makeBoolToggle(-230, 32, "Target All", 492);
+    makeBoolToggle(20, 32, "Timer", 494);
+
+    let touchToggle = null;
+    let spawnToggle = null;
+    touchToggle = this._makeEditorTriggerToggleRow(inner, -190, 112, "Touch Trigger",
+      () => this._getEditorTriggerBool(saveObj, 11),
+      () => {
+        blurAll(true);
+        const next = !this._getEditorTriggerBool(saveObj, 11);
+        if (next && this._isEditorTriggerSpawnTriggered(saveObj)) this._setEditorTriggerSpawnTriggered(saveObj, false);
+        this._setEditorTriggerBool(saveObj, 11, next);
+        touchToggle.refresh();
+        spawnToggle.refresh();
+      });
+    spawnToggle = this._makeEditorTriggerToggleRow(inner, 60, 112, "Spawn Trigger",
+      () => this._isEditorTriggerSpawnTriggered(saveObj),
+      () => {
+        blurAll(true);
+        const next = !this._isEditorTriggerSpawnTriggered(saveObj);
+        if (next && this._getEditorTriggerBool(saveObj, 11)) this._setEditorTriggerBool(saveObj, 11, false);
+        this._setEditorTriggerSpawnTriggered(saveObj, next);
+        touchToggle.refresh();
+        spawnToggle.refresh();
+      });
+
+    this._editorGroupInputPointerDownHandler = (pointer) => {
+      if (!this._editorObjectOptionsPopup) return;
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.isInside(pointer)) return;
+      focusedInput.blur(true);
+    };
+    this.input.on("pointerdown", this._editorGroupInputPointerDownHandler);
+
+    this._editorObjectOptionsKeyHandler = (event) => {
+      if (!this._editorObjectOptionsPopup) return;
+      if (event.key === "Escape") {
+        const focusedInput = focusedInputs.find(entry => entry.focused());
+        if (focusedInput) focusedInput.cancel();
+        else this._closeEditorObjectOptionsPopup();
+        stopInputEvent(event);
+        return;
+      }
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.handleKey(event)) stopInputEvent(event);
+    };
+    window.addEventListener("keydown", this._editorObjectOptionsKeyHandler);
+
+    for (const input of focusedInputs) input.render?.();
+    this._makeEditorOkButton(inner, 0, (panelH / 2) - 48, "OK", () => {
+      blurAll(true);
+      this._closeEditorObjectOptionsPopup();
+    });
+  }
+
+
   _openEditorCounterLabelOptionsPopup(saveObj) {
     if (!saveObj) return;
     this._closeEditorObjectOptionsPopup();
@@ -8774,8 +9612,9 @@ class LevelEditor {
     };
     const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
 
-    const makeStepperInput = ({ x, y, label, getValue, setValue }) => {
-      inner.add(this.add.bitmapText(x, y - 56, "goldFont", label, 27).setOrigin(0.5));
+    const makeStepperInput = ({ x, y, label, getValue, setValue, onPick = null }) => {
+      const labelText = this.add.bitmapText(x, y - 56, "goldFont", label, 27).setOrigin(0.5);
+      inner.add(labelText);
       const inputW = 102;
       const inputH = 58;
       const bg = this.add.graphics();
@@ -8839,6 +9678,15 @@ class LevelEditor {
         },
         render
       };
+      if (onPick) {
+        const plusBtn = this.add.image(x + (labelText.width / 2) + 42, y - 56, "GJ_GameSheet03", "GJ_plus2Btn_001.png").setScale(0.52).setInteractive();
+        inner.add(plusBtn);
+        this._makeBouncyButton(plusBtn, 0.52, () => {
+          blurAll(true);
+          onPick();
+          render();
+        });
+      }
       focusedInputs.push(entry);
       render();
       return entry;
@@ -8849,7 +9697,8 @@ class LevelEditor {
       y: -165,
       label: "Item ID",
       getValue: () => this._getEditorCounterLabelItemId(saveObj),
-      setValue: (value) => this._setEditorCounterLabelItemId(saveObj, value)
+      setValue: (value) => this._setEditorCounterLabelItemId(saveObj, value),
+      onPick: () => this._setEditorCounterLabelItemId(saveObj, this._getNextFreeEditorItemId())
     });
 
     const makeToggle = (x, y, label, getChecked, onToggle) => {
@@ -10418,6 +11267,9 @@ LevelEditor.methodNames = [
   "_isEditorPickupTriggerId",
   "_isEditorCountTriggerId",
   "_isEditorInstantCountTriggerId",
+  "_isEditorItemEditTriggerId",
+  "_isEditorItemCompareTriggerId",
+  "_isEditorItemPersistTriggerId",
   "_isEditorItemTriggerId",
   "_getEditorItemTriggerItemId",
   "_setEditorItemTriggerItemId",
@@ -10431,8 +11283,24 @@ LevelEditor.methodNames = [
   "_setEditorPickupMode",
   "_getEditorItemTriggerModifier",
   "_setEditorItemTriggerModifier",
+  "_getEditorItemTriggerIdValue",
+  "_setEditorItemTriggerIdValue",
+  "_getEditorItemTriggerFloatValue",
+  "_setEditorItemTriggerFloatValue",
+  "_getEditorItemTriggerOpValue",
+  "_setEditorItemTriggerOpValue",
+  "_getEditorItemTriggerTypeValue",
+  "_setEditorItemTriggerTypeValue",
+  "_getEditorItemCompareGroup",
+  "_setEditorItemCompareFalseGroup",
+  "_getNextFreeEditorItemId",
+  "_makeEditorTriggerStepperInput",
+  "_makeEditorTriggerToggleRow",
   "_syncEditorItemTrigger",
   "_openEditorItemTriggerOptionsPopup",
+  "_openEditorItemEditOptionsPopup",
+  "_openEditorItemCompareOptionsPopup",
+  "_openEditorItemPersistOptionsPopup",
   "_openEditorTextObjectOptionsPopup",
   "_openEditorComingSoonTriggerPopup",
   "_openEditorLevelSettingsPopup",
