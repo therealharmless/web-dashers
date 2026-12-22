@@ -4,9 +4,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <meta name="wd-build" content="20261222-01">
     <title>Web Dashers</title>
     <link rel="icon" type="image/x-icon" href="assets/favicon.ico">
-    <link rel="stylesheet" href="assets/style.css">
     <meta name="description" content="Web Dashers is a fan-made browser mod of the Geometry Dash Web Demo. It features the main levels, a built-in level creator, and a level search to play online levels. The project is actively in development, with more features and updates planned.">
     <meta name="theme-color" content="#C1FB3D">
 
@@ -26,12 +29,46 @@
     <meta property="twitter:image" content="https://web-dashers.github.io/wd_assets/thumbnail_1024.png" />
 
     <!-- Libraries and stuff -->
-    <script src="assets/scripts/game/allObjects.js?v=14"></script>
-    <script src="assets/scripts/game/allLevels.js"></script>
-    <script src="assets/scripts/libs/phaser.min.js"></script>
-    <script src="assets/scripts/libs/pako.min.js"></script>
-    <script src="assets/scripts/utils/cache-manager.js"></script>
-    <script src="assets/scripts/api/GDapiWrapper.js?v=3"></script>
+    <!-- Every script and the stylesheet gets a new version stamp on each page load, so the browser never reuses an old cached copy. -->
+    <script>
+        (function () {
+            var meta = document.querySelector('meta[name="wd-build"]');
+            var build = meta ? meta.content : 'dev';
+            var stamp = build + '-' + Date.now().toString(36);
+            window.__WD_BUILD = build;
+            window.__WD_VERSION = stamp;
+            function versioned(src) {
+                return src + (src.indexOf('?') === -1 ? '?' : '&') + 'v=' + stamp;
+            }
+            document.write('<link rel="stylesheet" href="' + versioned('assets/style.css') + '">');
+            [
+                'assets/scripts/game/allObjects.js',
+                'assets/scripts/game/allLevels.js',
+                'assets/scripts/libs/phaser.min.js',
+                'assets/scripts/libs/pako.min.js',
+                'assets/scripts/utils/cache-manager.js',
+                'assets/scripts/api/GDapiWrapper.js'
+            ].forEach(function (src) {
+                document.write('<script src="' + versioned(src) + '"><\/script>');
+            });
+            [
+                'assets/scripts/utils/config.js',
+                'assets/scripts/utils/level-db.js',
+                'assets/scripts/core/animations.js',
+                'assets/scripts/core/triggers.js',
+                'assets/scripts/core/level.js',
+                'assets/scripts/core/player.js',
+                'assets/scripts/core/audio.js',
+                'assets/scripts/core/loading-screen.js',
+                'assets/scripts/core/level-editor.js',
+                'assets/scripts/core/ui-scene.js',
+                'assets/scripts/core/game-scene.js',
+                'assets/scripts/core/main.js'
+            ].forEach(function (src) {
+                document.write('<script defer src="' + versioned(src) + '"><\/script>');
+            });
+        })();
+    </script>
     <!-- workerssdsss nwo-->
     <script>
         (function () {
@@ -163,18 +200,47 @@
             };
         })();
     </script>
-    <script defer src="assets/scripts/utils/config.js?v=10"></script>
-    <script defer src="assets/scripts/utils/level-db.js?v=1"></script>
-    <script defer src="assets/scripts/core/animations.js?v=2"></script>
-    <script defer src="assets/scripts/core/triggers.js?v=3"></script>
-    <script defer src="assets/scripts/core/level.js?v=77"></script>
-    <script defer src="assets/scripts/core/player.js?v=52"></script>
-    <script defer src="assets/scripts/core/audio.js?v=3"></script>
-    <script defer src="assets/scripts/core/loading-screen.js?v=9"></script>
-    <script defer src="assets/scripts/core/level-editor.js?v=18"></script>
-    <script defer src="assets/scripts/core/ui-scene.js?v=11"></script>
-    <script defer src="assets/scripts/core/game-scene.js?latest60"></script>
-    <script defer src="assets/scripts/core/main.js?v=5"></script>
+    <!-- Open tabs check for a new build and reload by themselves, so a fix never keeps running old code. -->
+    <script>
+        (function () {
+            var build = window.__WD_BUILD;
+            if (!build || location.protocol === 'file:' || typeof fetch !== 'function') return;
+            var RELOAD_KEY = 'wd_reloaded_build';
+            var CHECK_PATH = location.pathname;
+            var inFlight = false;
+            function freshUrl() {
+                try {
+                    var u = new URL(location.href);
+                    u.searchParams.set('_wd', Date.now().toString(36));
+                    return u.toString();
+                } catch (e) {
+                    return location.pathname + '?_wd=' + Date.now().toString(36) + location.hash;
+                }
+            }
+            function checkForUpdate() {
+                if (inFlight || document.hidden) return;
+                inFlight = true;
+                fetch(CHECK_PATH + '?wd-check=' + Date.now().toString(36), { cache: 'no-store' })
+                    .then(function (res) { return res.ok ? res.text() : ''; })
+                    .then(function (text) {
+                        inFlight = false;
+                        var m = /<meta\s+name=["']wd-build["']\s+content=["']([^"']+)["']/i.exec(text || '');
+                        if (!m || !m[1] || m[1] === build) return;
+                        try {
+                            if (sessionStorage.getItem(RELOAD_KEY) === m[1]) return;
+                            sessionStorage.setItem(RELOAD_KEY, m[1]);
+                        } catch (e) {}
+                        location.replace(freshUrl());
+                    })
+                    .catch(function () { inFlight = false; });
+            }
+            window.__wdCheckForUpdate = checkForUpdate;
+            checkForUpdate();
+            setInterval(checkForUpdate, 10000);
+            document.addEventListener('visibilitychange', function () { if (!document.hidden) checkForUpdate(); });
+            window.addEventListener('focus', checkForUpdate);
+        })();
+    </script>
     <script>
         new ResizeObserver(() => {
             window.dispatchEvent(new Event('resize'));
