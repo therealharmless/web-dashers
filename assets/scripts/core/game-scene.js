@@ -518,7 +518,10 @@ class GameScene extends UIScene {
     this.events.once("shutdown", () => {
       window.kbResetHandlers();
       try { if (this.game && this.game.canvas) this.game.canvas.style.filter = ""; } catch (_) {}
+      try { if (this._glFx && this._glFx.canvas) { this._glFx.canvas.style.display = "none"; this._glFx.canvas.style.filter = ""; } } catch (_) {}
+      try { this.game.events.off("postrender", this._onShaderPostRender, this); } catch (_) {}
     });
+    this.game.events.on("postrender", this._onShaderPostRender, this);
     const returningFromSecretChallenge = window._mainLevelReturnToSelect && window.currentlevel?.[2] === "level_67";
     if (returningFromSecretChallenge) {
       this.game.registry.remove("autoStartGame");
@@ -1782,25 +1785,366 @@ class GameScene extends UIScene {
     if (!fx || !fx.dirty) return;
     fx.dirty = false;
     const filter = this._level.getShaderFilter ? this._level.getShaderFilter() : "";
-    if (!filter) {
+    this._shaderCssFilter = filter;
+    if (filter) {
+      this._ensureShaderSvg();
+      if (this._shaderEditMatrix) {
+        this._shaderEditMatrix.setAttribute("values",
+          fx.cr + " 0 0 0 " + fx.br + "  " +
+          "0 " + fx.cg + " 0 0 " + fx.bg + "  " +
+          "0 0 " + fx.cb + " 0 " + fx.bb + "  " +
+          "0 0 0 1 0");
+      }
+      if (this._shaderChromaR) {
+        this._shaderChromaR.setAttribute("dx", fx.chromaX.toFixed(2));
+        this._shaderChromaR.setAttribute("dy", fx.chromaY.toFixed(2));
+        this._shaderChromaB.setAttribute("dx", (-fx.chromaX).toFixed(2));
+        this._shaderChromaB.setAttribute("dy", (-fx.chromaY).toFixed(2));
+      }
+    }
+    this._syncShaderDom();
+  }
+  _syncShaderDom() {
+    const canvas = this.game && this.game.canvas;
+    if (!canvas) return;
+    const css = this._shaderCssFilter || "";
+    const gl = this._glFx;
+    const glVisible = !!(gl && gl.canvas.style.display === "block");
+    if (glVisible) {
       if (canvas.style.filter) canvas.style.filter = "";
+      if (gl.canvas.style.filter !== css) gl.canvas.style.filter = css;
+    } else {
+      if (gl && gl.canvas.style.filter) gl.canvas.style.filter = "";
+      if (canvas.style.filter !== css) canvas.style.filter = css;
+    }
+  }
+  _onShaderPostRender() {
+    if (!this.scene || !this.scene.isActive || !this.scene.isActive()) return;
+    try { this._drawShaderGL(); } catch (_) {}
+    try { this._drawGradients(); } catch (_) {}
+  }
+  _shaderNeedsGL(fx) {
+    if (!fx) return false;
+    if (fx.pixelX > 0.5 || fx.pixelY > 0.5) return true;
+    if (fx.lensStrength > 0.001 && fx.lensR > 0) return true;
+    if (Math.abs(fx.bulgeK) > 0.001 && fx.bulgeR > 0) return true;
+    if (fx.radialAmt > 0.001) return true;
+    if (fx.motionAmt > 0.001 && (Math.abs(fx.motionX) > 0.001 || Math.abs(fx.motionY) > 0.001)) return true;
+    if (fx.glitchStrength > 0.001) return true;
+    if (fx.cglitchStrength > 0.001 || fx.cglitchRgb > 0.001 || fx.cglitchLine > 0.001) return true;
+    const waves = this._level && this._level._activeShaderWaves;
+    return !!(waves && waves.length);
+  }
+  _ensureShaderGL() {
+    if (this._glFx) return this._glFx;
+    if (this._glFxFailed || typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.id = "wd-fx-canvas";
+    canvas.style.position = "fixed";
+    canvas.style.left = "0px";
+    canvas.style.top = "0px";
+    canvas.style.width = "0px";
+    canvas.style.height = "0px";
+    canvas.style.pointerEvents = "none";
+    canvas.style.zIndex = "3";
+    canvas.style.display = "none";
+    (document.body || document.documentElement).appendChild(canvas);
+    let gl = null;
+    try { gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false }); } catch (_) { gl = null; }
+    const fail = () => {
+      try { canvas.remove(); } catch (_) {}
+      this._glFxFailed = true;
+      return null;
+    };
+    if (!gl) return fail();
+    const vsSrc = "attribute vec2 a_pos; varying vec2 v_uv; void main() { v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5); gl_Position = vec4(a_pos, 0.0, 1.0); }";
+    const fsSrc = [
+      "precision mediump float;",
+      "varying vec2 v_uv;",
+      "uniform sampler2D u_tex;",
+      "uniform vec2 u_res;",
+      "uniform float u_time;",
+      "uniform vec2 u_pixel;",
+      "uniform vec4 u_lens;",
+      "uniform float u_lensFade;",
+      "uniform vec4 u_bulge;",
+      "uniform vec4 u_radial;",
+      "uniform vec4 u_motion;",
+      "uniform vec4 u_glitch;",
+      "uniform float u_glitchSpeed;",
+      "uniform vec4 u_cgl;",
+      "uniform float u_cglSpeed;",
+      "uniform vec4 u_waveA[3];",
+      "uniform vec4 u_waveB[3];",
+      "uniform int u_waveCount;",
+      "uniform vec4 u_lineA[2];",
+      "uniform vec4 u_lineB[2];",
+      "uniform int u_lineCount;",
+      "float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }",
+      "void main() {",
+      "  vec2 res = u_res;",
+      "  vec2 sp = v_uv * res;",
+      "  if (u_lens.w > 0.001 && u_lens.z > 1.0) {",
+      "    vec2 d = sp - u_lens.xy;",
+      "    float dist = length(d);",
+      "    if (dist < u_lens.z) {",
+      "      float t = clamp((u_lens.z - dist) / max(u_lensFade * u_lens.z, 1.0), 0.0, 1.0);",
+      "      t = t * t * (3.0 - 2.0 * t);",
+      "      float sc = 1.0 - clamp(u_lens.w, 0.0, 0.95) * 0.6 * t;",
+      "      sp = u_lens.xy + d * sc;",
+      "    }",
+      "  }",
+      "  if (abs(u_bulge.w) > 0.001 && u_bulge.z > 1.0) {",
+      "    vec2 d = sp - u_bulge.xy;",
+      "    float dist = length(d);",
+      "    if (dist < u_bulge.z) {",
+      "      float r = dist / u_bulge.z;",
+      "      float wv = 1.0 - r * r;",
+      "      wv = wv * wv;",
+      "      float k = clamp(u_bulge.w, -0.9, 2.0);",
+      "      float f = max(0.05, 1.0 - k * wv);",
+      "      sp = u_bulge.xy + d * f;",
+      "    }",
+      "  }",
+      "  for (int i = 0; i < 3; i++) {",
+      "    if (i >= u_waveCount) break;",
+      "    vec4 a = u_waveA[i];",
+      "    vec4 b = u_waveB[i];",
+      "    vec2 d = sp - a.xy;",
+      "    float dist = length(d);",
+      "    float delta = dist - a.z;",
+      "    if (abs(delta) < b.x && dist > 0.5) {",
+      "      float u = 1.0 - abs(delta) / b.x;",
+      "      u = u * u * (3.0 - 2.0 * u);",
+      "      sp += (d / dist) * (a.w * u * b.y);",
+      "    }",
+      "  }",
+      "  for (int j = 0; j < 2; j++) {",
+      "    if (j >= u_lineCount) break;",
+      "    vec4 a = u_lineA[j];",
+      "    vec4 b = u_lineB[j];",
+      "    vec2 d = sp - a.xy;",
+      "    float along = d.x * b.z + d.y * b.w;",
+      "    float delta = along - a.z;",
+      "    if (abs(delta) < b.x) {",
+      "      float u = 1.0 - abs(delta) / b.x;",
+      "      u = u * u * (3.0 - 2.0 * u);",
+      "      sp -= vec2(b.z, b.w) * (a.w * u * b.y);",
+      "    }",
+      "  }",
+      "  if (u_pixel.x > 0.5 || u_pixel.y > 0.5) {",
+      "    vec2 cell = max(u_pixel, vec2(1.0));",
+      "    sp = (floor(sp / cell) + 0.5) * cell;",
+      "  }",
+      "  vec3 col;",
+      "  if (u_glitch.x > 0.001) {",
+      "    float t = floor(u_time * max(u_glitchSpeed, 0.01) * 9.0);",
+      "    float sl = floor(sp.y / max(u_glitch.y, 2.0));",
+      "    float r1 = hash1(sl * 1.37 + t * 7.13);",
+      "    float r2 = hash1(sl * 2.71 + t * 3.7);",
+      "    float offX = (r1 > 0.7 ? (r2 - 0.5) * 2.0 : 0.0) * u_glitch.z * u_glitch.x;",
+      "    float colX = (hash1(t * 1.7) - 0.5) * 2.0 * u_glitch.w * u_glitch.x;",
+      "    vec2 q = sp + vec2(offX, 0.0);",
+      "    col = vec3(texture2D(u_tex, (q + vec2(colX, 0.0)) / res).r, texture2D(u_tex, q / res).g, texture2D(u_tex, (q - vec2(colX, 0.0)) / res).b);",
+      "  } else if (u_cgl.x > 0.001 || u_cgl.y > 0.001) {",
+      "    float t = floor(u_time * max(u_cglSpeed, 0.01) * 10.0);",
+      "    float seg = floor(sp.y / max(u_cgl.w, 2.0));",
+      "    float r1 = hash1(seg * 2.3 + t * 5.1);",
+      "    float band = (r1 > 0.72) ? (hash1(seg * 0.77 + t * 1.9) - 0.5) * 2.0 * u_cgl.y * 0.05 * res.y : 0.0;",
+      "    float rgb = (u_cgl.x * 0.01 + abs(u_cgl.y) * 0.012) * res.y;",
+      "    vec2 q = sp + vec2(0.0, band);",
+      "    col = vec3(texture2D(u_tex, (q + vec2(rgb, 0.0)) / res).r, texture2D(u_tex, q / res).g, texture2D(u_tex, (q - vec2(rgb, 0.0)) / res).b);",
+      "  } else if (u_radial.z > 0.001) {",
+      "    vec2 c = u_radial.xy;",
+      "    vec2 dir = sp - c;",
+      "    float dist = length(dir);",
+      "    float amt = u_radial.z * min(res.x, res.y) * 0.008;",
+      "    vec3 acc = vec3(0.0);",
+      "    for (int i = 0; i < 8; i++) {",
+      "      float f = float(i) / 7.0;",
+      "      float sc = 1.0 + f * amt / max(dist, 1.0);",
+      "      acc += texture2D(u_tex, (c + dir * sc) / res).rgb;",
+      "    }",
+      "    col = acc / 8.0;",
+      "  } else if (abs(u_motion.x) > 0.05 || abs(u_motion.y) > 0.05) {",
+      "    vec3 acc = vec3(0.0);",
+      "    for (int i = 0; i < 8; i++) {",
+      "      float f = float(i) / 7.0 - 0.5;",
+      "      acc += texture2D(u_tex, (sp + u_motion.xy * f) / res).rgb;",
+      "    }",
+      "    col = acc / 8.0;",
+      "  } else {",
+      "    col = texture2D(u_tex, sp / res).rgb;",
+      "  }",
+      "  gl_FragColor = vec4(col, 1.0);",
+      "}"
+    ].join("\n");
+    const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        try { console.warn("wd fx shader compile error: " + gl.getShaderInfoLog(sh)); } catch (_) {}
+        return null;
+      }
+      return sh;
+    };
+    const vs = compile(gl.VERTEX_SHADER, vsSrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return fail();
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      try { console.warn("wd fx shader link error: " + gl.getProgramInfoLog(prog)); } catch (_) {}
+      return fail();
+    }
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "a_pos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const names = ["u_tex", "u_res", "u_time", "u_pixel", "u_lens", "u_lensFade", "u_bulge", "u_radial", "u_motion", "u_glitch", "u_glitchSpeed", "u_cgl", "u_cglSpeed", "u_waveA", "u_waveB", "u_waveCount", "u_lineA", "u_lineB", "u_lineCount"];
+    const u = {};
+    for (const n of names) u[n] = gl.getUniformLocation(prog, n);
+    gl.useProgram(prog);
+    gl.uniform1i(u.u_tex, 0);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    this._glFx = { canvas, gl, prog, tex, u, wavesA: new Float32Array(12), wavesB: new Float32Array(12), linesA: new Float32Array(8), linesB: new Float32Array(8), started: (typeof performance !== "undefined" ? performance.now() : Date.now()) };
+    return this._glFx;
+  }
+  _drawShaderGL() {
+    const fx = this._level && this._level._shaderFx;
+    const gameCanvas = this.game && this.game.canvas;
+    if (!fx || !gameCanvas) return;
+    const need = !this._menuActive && this._shaderNeedsGL(fx);
+    if (!need) {
+      if (this._glFx && this._glFx.canvas.style.display !== "none") {
+        this._glFx.canvas.style.display = "none";
+        this._syncShaderDom();
+      }
       return;
     }
-    this._ensureShaderSvg();
-    if (this._shaderEditMatrix) {
-      this._shaderEditMatrix.setAttribute("values",
-        fx.cr + " 0 0 0 " + fx.br + "  " +
-        "0 " + fx.cg + " 0 0 " + fx.bg + "  " +
-        "0 0 " + fx.cb + " 0 " + fx.bb + "  " +
-        "0 0 0 1 0");
+    const state = this._ensureShaderGL();
+    if (!state) return;
+    const gl = state.gl;
+    const w = gameCanvas.width, h = gameCanvas.height;
+    if (!w || !h) return;
+    const oc = state.canvas;
+    if (oc.width !== w) oc.width = w;
+    if (oc.height !== h) oc.height = h;
+    const rect = gameCanvas.getBoundingClientRect();
+    const st = oc.style;
+    const rw = rect.width.toFixed(1) + "px", rh = rect.height.toFixed(1) + "px";
+    const rl = rect.left.toFixed(1) + "px", rt = rect.top.toFixed(1) + "px";
+    if (st.width !== rw) st.width = rw;
+    if (st.height !== rh) st.height = rh;
+    if (st.left !== rl) st.left = rl;
+    if (st.top !== rt) st.top = rt;
+    if (st.display !== "block") { st.display = "block"; this._syncShaderDom(); }
+    const nowMs = (typeof performance !== "undefined" ? performance.now() : Date.now());
+    const u = state.u;
+    const sx = w / 480;
+    const hy = h / 540;
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(state.prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, state.tex);
+    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, gameCanvas); } catch (_) { return; }
+    gl.uniform2f(u.u_res, w, h);
+    gl.uniform1f(u.u_time, (nowMs - state.started) / 1000);
+    if (fx.pixelX > 0.5 || fx.pixelY > 0.5) gl.uniform2f(u.u_pixel, Math.max(1, fx.pixelX * sx), Math.max(1, fx.pixelY * sx));
+    else gl.uniform2f(u.u_pixel, 0, 0);
+    if (fx.lensStrength > 0.001 && fx.lensR > 0) gl.uniform4f(u.u_lens, w * 0.5, h * 0.5, Math.max(1, fx.lensR * h), fx.lensStrength);
+    else gl.uniform4f(u.u_lens, 0, 0, 0, 0);
+    gl.uniform1f(u.u_lensFade, fx.lensFade);
+    if (Math.abs(fx.bulgeK) > 0.001 && fx.bulgeR > 0) {
+      const br = fx.bulgeR <= 4 ? fx.bulgeR * h : fx.bulgeR * hy;
+      gl.uniform4f(u.u_bulge, w * 0.5, h * 0.5, Math.max(1, br), fx.bulgeK);
+    } else gl.uniform4f(u.u_bulge, 0, 0, 0, 0);
+    if (fx.radialAmt > 0.001) gl.uniform4f(u.u_radial, w * 0.5, h * 0.5, fx.radialAmt, 0);
+    else gl.uniform4f(u.u_radial, 0, 0, 0, 0);
+    if (fx.motionAmt > 0.001 && (Math.abs(fx.motionX) > 0.001 || Math.abs(fx.motionY) > 0.001)) {
+      const ms = fx.motionAmt * hy * 12;
+      gl.uniform4f(u.u_motion, fx.motionX * ms, fx.motionY * ms, 0, 0);
+    } else gl.uniform4f(u.u_motion, 0, 0, 0, 0);
+    if (fx.glitchStrength > 0.001) {
+      gl.uniform4f(u.u_glitch, fx.glitchStrength, Math.max(2, fx.glitchSliceH * hy), Math.max(0, fx.glitchMaxOff) * sx, Math.max(0, fx.glitchColX) * sx);
+      gl.uniform1f(u.u_glitchSpeed, fx.glitchSpeed);
+    } else { gl.uniform4f(u.u_glitch, 0, 0, 0, 0); gl.uniform1f(u.u_glitchSpeed, 1); }
+    if (fx.cglitchStrength > 0.001 || fx.cglitchRgb > 0.001 || fx.cglitchLine > 0.001) {
+      gl.uniform4f(u.u_cgl, fx.cglitchRgb, fx.cglitchLine, fx.cglitchThick, Math.max(2, fx.cglitchSeg * hy));
+      gl.uniform1f(u.u_cglSpeed, fx.cglitchSpeed);
+    } else { gl.uniform4f(u.u_cgl, 0, 0, 0, 0); gl.uniform1f(u.u_cglSpeed, 1); }
+    const waves = this._level._activeShaderWaves || [];
+    let wc = 0, lc = 0;
+    for (const wv of waves) {
+      const fi = Math.max(0.03, wv.fadeIn || 0.2);
+      const fo = Math.max(0.05, Math.min(wv.fadeOut || 0.2, wv.life * 0.5));
+      const env = Math.min(1, wv.t / fi) * Math.max(0, Math.min(1, (wv.life - wv.t) / fo));
+      if (wv.kind === "wave" && wc < 3) {
+        state.wavesA.set([w * 0.5, h * 0.5, wv.t * wv.speed * h, wv.strength * h], wc * 4);
+        state.wavesB.set([Math.max(4, wv.waveW * h), env, 0, 0], wc * 4);
+        wc++;
+      } else if (wv.kind === "line" && lc < 2) {
+        state.linesA.set([w * 0.5, h * 0.5, wv.t * wv.speed * h, wv.strength * h], lc * 4);
+        state.linesB.set([Math.max(4, wv.waveW * h), env, wv.dirX, wv.dirY], lc * 4);
+        lc++;
+      }
     }
-    if (this._shaderChromaR) {
-      this._shaderChromaR.setAttribute("dx", fx.chromaX.toFixed(2));
-      this._shaderChromaR.setAttribute("dy", fx.chromaY.toFixed(2));
-      this._shaderChromaB.setAttribute("dx", (-fx.chromaX).toFixed(2));
-      this._shaderChromaB.setAttribute("dy", (-fx.chromaY).toFixed(2));
+    if (wc > 0) { gl.uniform4fv(u.u_waveA, state.wavesA); gl.uniform4fv(u.u_waveB, state.wavesB); }
+    gl.uniform1i(u.u_waveCount, wc);
+    if (lc > 0) { gl.uniform4fv(u.u_lineA, state.linesA); gl.uniform4fv(u.u_lineB, state.linesB); }
+    gl.uniform1i(u.u_lineCount, lc);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+  _drawGradients() {
+    const level = this._level;
+    const active = level && level._activeGradients;
+    const has = !this._menuActive && active && active.length;
+    if (!has) {
+      if (this._gradientGfx && this._gradientGfx._wdDrawn) { this._gradientGfx.clear(); this._gradientGfx._wdDrawn = false; }
+      if (this._gradientAddGfx && this._gradientAddGfx._wdDrawn) { this._gradientAddGfx.clear(); this._gradientAddGfx._wdDrawn = false; }
+      return;
     }
-    if (canvas.style.filter !== filter) canvas.style.filter = filter;
+    if (!this._gradientGfx || this._gradientGfx.scene !== this) {
+      this._gradientGfx = this.add.graphics().setScrollFactor(0).setDepth(-9.5);
+      this._gradientAddGfx = this.add.graphics().setScrollFactor(0).setDepth(-9);
+    }
+    if (typeof this._gradientGfx.fillGradientStyle !== "function") return;
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const cm = this._colorManager;
+    const gN = this._gradientGfx;
+    const gA = this._gradientAddGfx;
+    gN.clear();
+    gA.clear();
+    let nN = 0, nA = 0;
+    for (const g of active) {
+      const c1 = cm ? cm.getHex(g.color1) : 0xffffff;
+      const c2 = cm ? cm.getHex(g.color2) : 0x000000;
+      const k = ((Math.round(g.rot / 90) % 4) + 4) % 4;
+      let tl, tr, bl, br;
+      if (k === 1) { tl = c1; tr = c1; bl = c2; br = c2; }
+      else if (k === 2) { tl = c2; tr = c1; bl = c2; br = c1; }
+      else if (k === 3) { tl = c2; tr = c2; bl = c1; br = c1; }
+      else { tl = c1; tr = c2; bl = c1; br = c2; }
+      const gfx = g.blending === 2 ? gA : gN;
+      gfx.fillGradientStyle(tl, tr, bl, br, 1);
+      gfx.fillRect(0, 0, w, h);
+      if (g.blending === 2) nA++; else nN++;
+    }
+    gN._wdDrawn = nN > 0;
+    gA._wdDrawn = nA > 0;
   }
   _resetGameplayState() {
     this._cameraX = -centerX;
@@ -1819,6 +2163,7 @@ class GameScene extends UIScene {
     this._resetCameraTriggerState();
     this._resetGameplayRotationState();
     this._level?.resetShaderTriggers?.();
+    this._level?.resetGradientTriggers?.();
     this._applyShaderFilter();
     this._spaceWasDown = false;
     this._physicsFrame = 0;
@@ -3579,7 +3924,7 @@ class GameScene extends UIScene {
         }
         this._level.checkMoveTriggers(playerX);
         this._checkGameplayRotateTriggers(playerX);
-        this._level.checkShaderTriggers?.(playerX);
+        this._level.checkShaderTriggers?.(playerX, this._state.y);
         this._checkCameraTriggers(playerX, this._state.y);
         this._level.checkOptionsTriggers?.(playerX);
         this._level.checkTouchOptionsTriggers?.(playerX, this._state.y);
@@ -3594,6 +3939,7 @@ class GameScene extends UIScene {
           this._state2.queuedHold = false;
         }
         this._level.checkBgTriggers?.(playerX);
+        this._level.checkGradientTriggers?.(playerX);
         this._level.checkSpawnTriggers(playerX);
         if (this._level.checkTouchSpawnTriggers) {
             this._level.checkTouchSpawnTriggers(playerX, this._state.y);

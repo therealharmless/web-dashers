@@ -895,6 +895,10 @@ window.LevelObject = class LevelObject {
     this._staticCameraTriggers = [];
     this._gameplayRotateTriggers = [];
     this._shaderTriggers = [];
+    this._gradientTriggers = [];
+    this._activeGradients = [];
+    this._gradientTriggerIdx = 0;
+    this._activeShaderWaves = [];
     this._cameraRotateTriggers = [];
     this._cameraEdges = [];
     this._cameraGuides = {};
@@ -3764,7 +3768,56 @@ window.LevelObject = class LevelObject {
         cb: num(175, 1),
         br: num(179, 0),
         bg: num(180, 0),
-        bb: num(189, 0)
+        bb: num(189, 0),
+        p175: num(175, 0),
+        p176: num(176, 0),
+        p177: num(177, 0),
+        p178: num(178, 0),
+        p179: num(179, 0),
+        p180: num(180, 0),
+        p181: num(181, 0),
+        p182: num(182, 0),
+        p184: flag(184),
+        p185: flag(185),
+        p186: flag(186),
+        p187: flag(187),
+        p188: flag(188),
+        p189: num(189, 0),
+        p190: flag(190),
+        p191: num(191, 0),
+        p194: flag(194),
+        p512: num(512, 0)
+      });
+    }
+
+    if (levelObj.id === 2903) {
+      const _raw = levelObj._raw || {};
+      const num = (k, fb) => {
+        const v = parseFloat(_raw[k] ?? _raw[String(k)]);
+        return Number.isFinite(v) ? v : fb;
+      };
+      const flag = (k) => String(_raw[k] ?? _raw[String(k)] ?? "0") === "1";
+      const c1 = num(21, NaN);
+      const c2 = num(22, NaN);
+      this._gradientTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: flag(11),
+        spawnTriggered: flag(62),
+        rot: num(6, 0),
+        color1: Number.isFinite(c1) ? c1 : 1,
+        color2: Number.isFinite(c2) ? c2 : 2,
+        blending: num(174, 0),
+        layer: num(202, 0),
+        gid: num(209, 0),
+        disable: flag(208),
+        disableAll: flag(508),
+        vertexMode: flag(207),
+        boundaryUp: num(203, 0),
+        boundaryDown: num(204, 0),
+        boundaryLeft: num(205, 0),
+        boundaryRight: num(206, 0)
       });
     }
 
@@ -5051,6 +5104,7 @@ window.LevelObject = class LevelObject {
     this._staticCameraTriggers.sort((a, b) => a.x - b.x);
     this._gameplayRotateTriggers.sort((a, b) => a.x - b.x);
     this._shaderTriggers.sort((a, b) => a.x - b.x);
+    this._gradientTriggers.sort((a, b) => a.x - b.x);
     this._cameraRotateTriggers.sort((a, b) => a.x - b.x);
     this._cameraEdges.sort((a, b) => a.x - b.x);
     this._optionsTriggers.sort((a, b) => a.x - b.x);
@@ -6376,22 +6430,39 @@ window.LevelObject = class LevelObject {
   resetShaderTriggers() {
     this._shaderTriggerIdx = 0;
     this._shaderTweens = [];
+    this._activeShaderWaves = [];
     this._shaderFx = {
       grayscale: 0, sepia: 0, invert: 0, hue: 0, blur: 0,
       chromaX: 0, chromaY: 0,
       cr: 1, cg: 1, cb: 1, br: 0, bg: 0, bb: 0,
+      pixelX: 0, pixelY: 0,
+      lensR: 0, lensStrength: 0, lensFade: 0.1,
+      bulgeK: 0, bulgeR: 0,
+      radialAmt: 0,
+      motionX: 0, motionY: 0, motionAmt: 0,
+      glitchStrength: 0, glitchSliceH: 12, glitchMaxOff: 0, glitchColX: 0, glitchColY: 0, glitchSpeed: 1,
+      cglitchRgb: 0, cglitchStrength: 0, cglitchThick: 0, cglitchSeg: 20, cglitchLine: 0, cglitchSpeed: 1,
       filter: "", dirty: true
     };
   }
-  checkShaderTriggers(playerX) {
+  checkShaderTriggers(playerX, playerY) {
     const list = this._shaderTriggers;
     if (!list || !list.length) return;
     if (!this._shaderFx) this.resetShaderTriggers();
     while (this._shaderTriggerIdx < list.length) {
       const trig = list[this._shaderTriggerIdx];
+      if (trig.touchTriggered) {
+        if (trig.x > playerX) break;
+        if (trig.x < playerX - 80) { this._shaderTriggerIdx++; continue; }
+        if (typeof playerY === "number" && Math.abs(playerY - trig.y) <= 80) {
+          this._shaderTriggerIdx++;
+          this._startShaderTrigger(trig);
+          continue;
+        }
+        break;
+      }
       if (trig.x > playerX) break;
       this._shaderTriggerIdx++;
-      if (trig.touchTriggered || trig.spawnTriggered) continue;
       this._startShaderTrigger(trig);
     }
   }
@@ -6408,13 +6479,63 @@ window.LevelObject = class LevelObject {
         targets.cr = trig.cr; targets.cg = trig.cg; targets.cb = trig.cb;
         targets.br = trig.br; targets.bg = trig.bg; targets.bb = trig.bb;
         break;
-      case 2914: targets.blur = Math.max(0, Math.min(30, trig.blurSize * trig.blurIntensity * 10)); break;
-      case 2915: targets.blur = Math.max(0, Math.min(30, trig.target * 8)); break;
+      case 2914: targets.radialAmt = Math.max(0, Math.min(30, trig.blurSize * trig.blurIntensity * 10)); break;
+      case 2915:
+        targets.motionX = trig.p180; targets.motionY = trig.p189;
+        targets.motionAmt = Math.max(0, Math.min(5, trig.p176));
+        break;
+      case 2912: {
+        let px = Math.max(0, trig.p180);
+        let py = Math.max(0, trig.p189);
+        if (py <= 0) py = px;
+        if (px <= 0) px = py;
+        targets.pixelX = px; targets.pixelY = py;
+        break;
+      }
+      case 2913: {
+        targets.lensR = trig.p179 > 0 ? trig.p179 : 0.5;
+        targets.lensStrength = Math.max(0, Math.min(1, trig.p176));
+        targets.lensFade = trig.p181 > 0 ? Math.max(0.01, Math.min(1, trig.p181)) : 0.1;
+        break;
+      }
+      case 2916: {
+        targets.bulgeK = Math.max(-0.9, Math.min(2, trig.p176));
+        targets.bulgeR = trig.p180 > 0 ? trig.p180 : 1;
+        break;
+      }
+      case 2917: {
+        targets.bulgeK = -Math.max(0, Math.min(0.9, Math.abs(trig.p179)));
+        targets.bulgeR = trig.p512 > 0 ? trig.p512 : 512;
+        break;
+      }
+      case 2909: {
+        targets.glitchStrength = Math.max(0, Math.min(1, trig.p176));
+        targets.glitchSliceH = trig.p179 > 0 ? trig.p179 : 12;
+        targets.glitchMaxOff = trig.p191;
+        targets.glitchColX = trig.p181;
+        targets.glitchColY = trig.p182;
+        targets.glitchSpeed = trig.p175 > 0 ? trig.p175 : 1;
+        break;
+      }
+      case 2911: {
+        targets.cglitchRgb = trig.p180;
+        targets.cglitchStrength = trig.p176;
+        targets.cglitchThick = trig.p179;
+        targets.cglitchSeg = trig.p189;
+        targets.cglitchLine = trig.p191;
+        targets.cglitchSpeed = trig.p175 > 0 ? trig.p175 : 1;
+        break;
+      }
+      case 2905: this._startShaderWave(trig, "wave"); return;
+      case 2907: this._startShaderWave(trig, "line"); return;
       case 2910: targets.chromaX = trig.chromaX; targets.chromaY = trig.chromaY; break;
       case 2904:
         if (trig.disableAll) {
-          for (const k of ["grayscale", "sepia", "invert", "hue", "blur", "chromaX", "chromaY"]) targets[k] = 0;
+          for (const k of ["grayscale", "sepia", "invert", "hue", "blur", "chromaX", "chromaY",
+            "pixelX", "pixelY", "lensStrength", "bulgeK", "radialAmt", "motionAmt", "glitchStrength",
+            "cglitchRgb", "cglitchStrength", "cglitchLine", "cglitchThick"]) targets[k] = 0;
           targets.cr = 1; targets.cg = 1; targets.cb = 1; targets.br = 0; targets.bg = 0; targets.bb = 0;
+          this._activeShaderWaves = [];
         }
         break;
       default:
@@ -6440,10 +6561,58 @@ window.LevelObject = class LevelObject {
     }
     fx.dirty = true;
   }
+  _startShaderWave(trig, kind) {
+    if (!this._shaderFx) this.resetShaderTriggers();
+    const waves = this._activeShaderWaves || (this._activeShaderWaves = []);
+    if (Math.max(0, trig.p176) <= 0.001) {
+      for (let i = waves.length - 1; i >= 0; i--) {
+        if (waves[i].kind === kind) waves.splice(i, 1);
+      }
+      this._shaderFx.dirty = true;
+      return;
+    }
+    const speed = Math.max(0.05, trig.p175 > 0 ? trig.p175 : 1) * 0.6;
+    const inv = trig.p184 ? -1 : 1;
+    const waveW = Math.max(0.05, trig.p179 > 0 ? trig.p179 : 1) * 0.14;
+    if (kind === "wave") {
+      const maxSize = trig.p512 > 0 ? trig.p512 : 512;
+      const life = trig.p177 > 0 ? trig.p177 : Math.max(0.3, maxSize / (speed * 100));
+      waves.push({
+        kind: "wave", t: 0, life, speed,
+        strength: Math.max(0, trig.p176) * 0.03 * inv,
+        waveW,
+        fadeIn: Math.max(0.03, trig.p181 > 0 ? trig.p181 : 0.2),
+        fadeOut: Math.max(0.03, trig.p182 > 0 ? trig.p182 : 0.2)
+      });
+    } else {
+      if (waves.length > 3) waves.splice(0, waves.length - 3);
+      const life = Math.max(0.2, trig.p177 > 0 ? trig.p177 : 1.4);
+      let dirX = trig.p185 ? -1 : 1;
+      let dirY = 0;
+      if (trig.p186) { dirX = 0; dirY = trig.p185 ? -1 : 1; }
+      waves.push({
+        kind: "line", t: 0, life, speed,
+        strength: Math.max(0, trig.p176) * 0.03 * inv,
+        waveW, dirX, dirY,
+        fadeIn: Math.max(0.03, trig.p181 > 0 ? trig.p181 : 0.2),
+        fadeOut: Math.max(0.03, trig.p182 > 0 ? trig.p182 : 0.2)
+      });
+    }
+    this._shaderFx.dirty = true;
+  }
   stepShaderTriggers(dt) {
     const tweens = this._shaderTweens;
     const fx = this._shaderFx;
-    if (!fx || !tweens || !tweens.length) return;
+    if (!fx) return;
+    const waves = this._activeShaderWaves;
+    if (waves && waves.length) {
+      for (let i = waves.length - 1; i >= 0; i--) {
+        waves[i].t += dt;
+        if (waves[i].t >= waves[i].life) waves.splice(i, 1);
+      }
+      fx.dirty = true;
+    }
+    if (!tweens || !tweens.length) return;
     for (let i = tweens.length - 1; i >= 0; i--) {
       const tw = tweens[i];
       tw.elapsed += dt;
@@ -6476,6 +6645,55 @@ window.LevelObject = class LevelObject {
     const str = parts.join(" ");
     if (str !== fx.filter) fx.filter = str;
     return str;
+  }
+  resetGradientTriggers() {
+    this._gradientTriggerIdx = 0;
+    this._activeGradients = [];
+  }
+  checkGradientTriggers(playerX) {
+    const list = this._gradientTriggers;
+    if (!list || !list.length) return;
+    if (!this._activeGradients) this._activeGradients = [];
+    while (this._gradientTriggerIdx < list.length) {
+      const trig = list[this._gradientTriggerIdx];
+      if (trig.touchTriggered) {
+        if (trig.x > playerX) break;
+        const dy = Math.abs((this._lastGradientPlayerY ?? trig.y) - trig.y);
+        if (dy <= 80) {
+          this._gradientTriggerIdx++;
+          this._startGradientTrigger(trig);
+          continue;
+        }
+        if (trig.x < playerX - 80) { this._gradientTriggerIdx++; continue; }
+        break;
+      }
+      if (trig.x > playerX) break;
+      this._gradientTriggerIdx++;
+      if (trig.spawnTriggered) continue;
+      this._startGradientTrigger(trig);
+    }
+  }
+  _startGradientTrigger(trig) {
+    const active = this._activeGradients || (this._activeGradients = []);
+    if (trig.disableAll) {
+      active.length = 0;
+      return;
+    }
+    if (trig.disable) {
+      if (trig.gid > 0) {
+        for (let i = active.length - 1; i >= 0; i--) {
+          if (active[i].gid === trig.gid) active.splice(i, 1);
+        }
+      }
+      return;
+    }
+    if (trig.color1 === trig.color2) return; // solid-shape fills with boundary outlines cannot be drawn as a full-screen gradient
+    if (trig.gid > 0) {
+      for (let i = active.length - 1; i >= 0; i--) {
+        if (active[i].gid === trig.gid) active.splice(i, 1);
+      }
+    }
+    active.push({ ...trig });
   }
 
   _startMoveTriggerTween(trig) {
