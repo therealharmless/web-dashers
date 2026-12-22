@@ -3103,15 +3103,11 @@ class GameScene extends UIScene {
         this._cameraY = visMaxSection.fromY + (visMaxSection.toY - visMaxSection.fromY) * visMaxSection.p;
       }
       this._cameraXRef._v = this._cameraX;
-      this._level.additiveContainer.x = -this._cameraX + (this._level.shakeOffsetX || 0);
-      this._level.additiveContainer.y = this._cameraY + (this._level.shakeOffsetY || 0);
-      this._level.container.x = -this._cameraX + (this._level.shakeOffsetX || 0);
-      this._level.container.y = this._cameraY + (this._level.shakeOffsetY || 0);
-      this._level.topContainer.x = -this._cameraX + (this._level.shakeOffsetX || 0);
-      this._level.topContainer.y = this._cameraY + (this._level.shakeOffsetY || 0);
+      this._applyCameraViewTransform();
       this._updateBackground();
       this._level.stepGroundAnimation(deltaTime / 1000);
       this._level.updateGroundTiles(this._cameraY);
+      this._applyGroundCameraTransform();
       this._applyMirrorEffect();
       return;
     }
@@ -3178,15 +3174,9 @@ class GameScene extends UIScene {
       }
       this._level.applyShakeToOffsets?.(this.time.now);
       this._level.updateGroundTiles?.(this._cameraY);
+      this._applyGroundCameraTransform();
       this._updateBackground();
-      const deathShakeX = this._level.shakeOffsetX || 0;
-      const deathShakeY = this._level.shakeOffsetY || 0;
-      this._level.additiveContainer.x = -this._cameraX + deathShakeX;
-      this._level.additiveContainer.y = this._cameraY + deathShakeY;
-      this._level.container.x = -this._cameraX + deathShakeX;
-      this._level.container.y = this._cameraY + deathShakeY;
-      this._level.topContainer.x = -this._cameraX + deathShakeX;
-      this._level.topContainer.y = this._cameraY + deathShakeY;
+      this._applyCameraViewTransform();
       this._applyMirrorEffect();
       this._deathTimer += deltaTime;
       let _0x237728 = (this._hadNewBest ? 1400 : 1000) * (window.respawnDelay !== undefined ? window.respawnDelay : 1.0);
