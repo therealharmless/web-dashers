@@ -6650,6 +6650,21 @@ window.LevelObject = class LevelObject {
     this._gradientTriggerIdx = 0;
     this._activeGradients = [];
   }
+  getGradientBoundaryPoint(groupId) {
+    const gid = parseInt(groupId ?? 0, 10);
+    if (!Number.isFinite(gid) || gid <= 0) return null;
+    const sprites = this._getUniqueGroupSprites(gid);
+    let cx = 0, cy = 0, n = 0;
+    for (const spr of sprites) {
+      if (!spr || !spr.active) continue;
+      const off = this._getCombinedGroupOffset(spr, this._groupOffsetScratch || (this._groupOffsetScratch = { x: 0, y: 0 }));
+      cx += (spr._eeInitialWorldX !== undefined ? spr._eeInitialWorldX : (spr._eeWorldX ?? spr.x)) + off.x;
+      cy += (spr._eeInitialBaseY !== undefined ? spr._eeInitialBaseY : (spr._eeBaseY ?? spr.y)) + off.y;
+      n++;
+    }
+    if (!n) return null;
+    return { x: cx / n, y: cy / n };
+  }
   checkGradientTriggers(playerX) {
     const list = this._gradientTriggers;
     if (!list || !list.length) return;
@@ -6687,7 +6702,7 @@ window.LevelObject = class LevelObject {
       }
       return;
     }
-    if (trig.color1 === trig.color2) return; // solid-shape fills with boundary outlines cannot be drawn as a full-screen gradient
+    if (trig.color1 === trig.color2) return; // solid-shape fills are skipped so they cannot cover the level
     if (trig.gid > 0) {
       for (let i = active.length - 1; i >= 0; i--) {
         if (active[i].gid === trig.gid) active.splice(i, 1);

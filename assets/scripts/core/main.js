@@ -57,7 +57,9 @@ const phaserConfig = {
     powerPreference: "high-performance",
     batchSize: 8192,
     antialiasGL: false,
-    desynchronized: false
+    desynchronized: false,
+    // Keep the game frame readable for the shader layer in Firefox and Safari.
+    preserveDrawingBuffer: true
   },
   scale: {
     mode: Phaser.Scale.FIT,

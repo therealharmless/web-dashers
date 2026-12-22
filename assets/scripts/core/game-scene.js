@@ -519,6 +519,8 @@ class GameScene extends UIScene {
       window.kbResetHandlers();
       try { if (this.game && this.game.canvas) this.game.canvas.style.filter = ""; } catch (_) {}
       try { if (this._glFx && this._glFx.canvas) { this._glFx.canvas.style.display = "none"; this._glFx.canvas.style.filter = ""; } } catch (_) {}
+      this._glFxFallback = false;
+      this._glFxContextLost = false;
       try { this.game.events.off("postrender", this._onShaderPostRender, this); } catch (_) {}
     });
     this.game.events.on("postrender", this._onShaderPostRender, this);
@@ -1804,12 +1806,27 @@ class GameScene extends UIScene {
     }
     this._syncShaderDom();
   }
+  _shaderCssFallback(css) {
+    const fx = this._level && this._level._shaderFx;
+    const glDown = this._glFxFallback || this._glFxFailed || this._glFxContextLost;
+    if (!fx || !glDown) return css;
+    const parts = css ? [css] : [];
+    let blurPx = 0;
+    if (fx.radialAmt > 0.001) blurPx = Math.max(blurPx, Math.min(16, fx.radialAmt * 2.5));
+    if (fx.motionAmt > 0.001) {
+      const mag = Math.hypot(fx.motionX || 0, fx.motionY || 0);
+      blurPx = Math.max(blurPx, Math.min(16, fx.motionAmt * mag * 4));
+    }
+    if (blurPx > 0.25) parts.push("blur(" + blurPx.toFixed(2) + "px)");
+    return parts.join(" ");
+  }
   _syncShaderDom() {
     const canvas = this.game && this.game.canvas;
     if (!canvas) return;
-    const css = this._shaderCssFilter || "";
+    let css = this._shaderCssFilter || "";
     const gl = this._glFx;
-    const glVisible = !!(gl && gl.canvas.style.display === "block");
+    const glVisible = !!(gl && gl.canvas.style.display === "block" && !this._glFxFallback && !this._glFxContextLost);
+    if (!glVisible) css = this._shaderCssFallback(css);
     if (glVisible) {
       if (canvas.style.filter) canvas.style.filter = "";
       if (gl.canvas.style.filter !== css) gl.canvas.style.filter = css;
@@ -1851,12 +1868,27 @@ class GameScene extends UIScene {
     (document.body || document.documentElement).appendChild(canvas);
     let gl = null;
     try { gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false }); } catch (_) { gl = null; }
+    if (!gl) { try { gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl"); } catch (_) { gl = null; } }
     const fail = () => {
       try { canvas.remove(); } catch (_) {}
       this._glFxFailed = true;
+      this._syncShaderDom();
       return null;
     };
     if (!gl) return fail();
+    canvas.addEventListener("webglcontextlost", (ev) => {
+      try { ev.preventDefault(); } catch (_) {}
+      this._glFxContextLost = true;
+      try { canvas.style.display = "none"; } catch (_) {}
+      this._syncShaderDom();
+    }, false);
+    canvas.addEventListener("webglcontextrestored", () => {
+      this._glFxContextLost = false;
+      try { canvas.remove(); } catch (_) {}
+      if (this._glFx && this._glFx.canvas === canvas) this._glFx = null;
+      this._glFxFallback = false;
+      this._syncShaderDom();
+    }, false);
     const vsSrc = "attribute vec2 a_pos; varying vec2 v_uv; void main() { v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5); gl_Position = vec4(a_pos, 0.0, 1.0); }";
     const fsSrc = [
       "precision mediump float;",
@@ -2019,29 +2051,92 @@ class GameScene extends UIScene {
     gl.uniform1i(u.u_tex, 0);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-    this._glFx = { canvas, gl, prog, tex, u, wavesA: new Float32Array(12), wavesB: new Float32Array(12), linesA: new Float32Array(8), linesB: new Float32Array(8), started: (typeof performance !== "undefined" ? performance.now() : Date.now()) };
+    this._glFx = { canvas, gl, prog, tex, u, wavesA: new Float32Array(12), wavesB: new Float32Array(12), linesA: new Float32Array(8), linesB: new Float32Array(8), readback: "direct", copyCanvas: null, copyCtx: null, started: (typeof performance !== "undefined" ? performance.now() : Date.now()) };
     return this._glFx;
+  }
+  _uploadShaderFrame(state, source, w, h) {
+    const gl = state.gl;
+    const tex = state.tex;
+    const drain = () => {
+      for (let i = 0; i < 8; i++) {
+        if (gl.getError() === gl.NO_ERROR) break;
+      }
+    };
+    const put = (src) => {
+      drain();
+      try {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      } catch (_) {
+        return false;
+      }
+      return gl.getError() === gl.NO_ERROR;
+    };
+    if (state.readback !== "copy" && put(source)) return true;
+    state.readback = "copy";
+    let copy = state.copyCanvas;
+    if (!copy) {
+      try {
+        copy = state.copyCanvas = document.createElement("canvas");
+        copy.width = w;
+        copy.height = h;
+        state.copyCtx = copy.getContext("2d", { willReadFrequently: true }) || copy.getContext("2d");
+      } catch (_) {
+        copy = state.copyCanvas = null;
+        state.copyCtx = null;
+      }
+    }
+    if (!copy || !state.copyCtx) return false;
+    if (copy.width !== w) copy.width = w;
+    if (copy.height !== h) copy.height = h;
+    try {
+      state.copyCtx.clearRect(0, 0, w, h);
+      state.copyCtx.drawImage(source, 0, 0, w, h);
+    } catch (_) {
+      return false;
+    }
+    return put(copy);
   }
   _drawShaderGL() {
     const fx = this._level && this._level._shaderFx;
     const gameCanvas = this.game && this.game.canvas;
     if (!fx || !gameCanvas) return;
     const need = !this._menuActive && this._shaderNeedsGL(fx);
-    if (!need) {
+    const hideOverlay = () => {
       if (this._glFx && this._glFx.canvas.style.display !== "none") {
         this._glFx.canvas.style.display = "none";
         this._syncShaderDom();
       }
+    };
+    if (!need) { hideOverlay(); return; }
+    if (this._glFxFallback || this._glFxContextLost) {
+      hideOverlay();
+      this._syncShaderDom();
       return;
     }
     const state = this._ensureShaderGL();
-    if (!state) return;
+    if (!state) { this._syncShaderDom(); return; }
     const gl = state.gl;
+    if ((gl.isContextLost && gl.isContextLost()) || this._glFxContextLost) {
+      this._glFxContextLost = true;
+      hideOverlay();
+      this._syncShaderDom();
+      return;
+    }
     const w = gameCanvas.width, h = gameCanvas.height;
     if (!w || !h) return;
     const oc = state.canvas;
     if (oc.width !== w) oc.width = w;
     if (oc.height !== h) oc.height = h;
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(state.prog);
+    gl.activeTexture(gl.TEXTURE0);
+    if (!this._uploadShaderFrame(state, gameCanvas, w, h)) {
+      this._glFxFallback = true;
+      try { oc.style.display = "none"; } catch (_) {}
+      this._syncShaderDom();
+      return;
+    }
     const rect = gameCanvas.getBoundingClientRect();
     const st = oc.style;
     const rw = rect.width.toFixed(1) + "px", rh = rect.height.toFixed(1) + "px";
@@ -2055,11 +2150,6 @@ class GameScene extends UIScene {
     const u = state.u;
     const sx = w / 480;
     const hy = h / 540;
-    gl.viewport(0, 0, w, h);
-    gl.useProgram(state.prog);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, state.tex);
-    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, gameCanvas); } catch (_) { return; }
     gl.uniform2f(u.u_res, w, h);
     gl.uniform1f(u.u_time, (nowMs - state.started) / 1000);
     if (fx.pixelX > 0.5 || fx.pixelY > 0.5) gl.uniform2f(u.u_pixel, Math.max(1, fx.pixelX * sx), Math.max(1, fx.pixelY * sx));
@@ -2129,6 +2219,81 @@ class GameScene extends UIScene {
     gN.clear();
     gA.clear();
     let nN = 0, nA = 0;
+    // Same camera transform as _applyCameraViewTransform. Unset boundary groups
+    // fill the visible world, so find the world area under the viewport first.
+    const zoom = Math.max(0.05, Number(this._camZoom) || 1);
+    const rot = Number(this._camRot) || 0;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const shakeX = level.shakeOffsetX || 0;
+    const shakeY = level.shakeOffsetY || 0;
+    const px = (Number(this._cameraX) || 0) + cx;
+    const py = cy - (Number(this._cameraY) || 0);
+    const invX = (sx, sy) => {
+      const u = (sx - cx - shakeX) / zoom;
+      const v = (sy - cy - shakeY) / zoom;
+      return px + u * cos + v * sin;
+    };
+    const invY = (sx, sy) => {
+      const u = (sx - cx - shakeX) / zoom;
+      const v = (sy - cy - shakeY) / zoom;
+      return py - u * sin + v * cos;
+    };
+    const corners = [[0, 0], [w, 0], [0, h], [w, h]];
+    let viewLeft = Infinity, viewRight = -Infinity, viewTop = Infinity, viewBottom = -Infinity;
+    for (const [sx, sy] of corners) {
+      const wx = invX(sx, sy);
+      const wy = invY(sx, sy);
+      if (wx < viewLeft) viewLeft = wx;
+      if (wx > viewRight) viewRight = wx;
+      if (wy < viewTop) viewTop = wy;
+      if (wy > viewBottom) viewBottom = wy;
+    }
+    const pad = 2;
+    viewLeft -= pad;
+    viewRight += pad;
+    viewTop -= pad;
+    viewBottom += pad;
+    const applyTransform = (gfx) => {
+      gfx.save();
+      gfx.translateCanvas(cx + shakeX, cy + shakeY);
+      gfx.rotateCanvas(rot);
+      gfx.scaleCanvas(zoom, zoom);
+      gfx.translateCanvas(-px, -py);
+    };
+    applyTransform(gN);
+    applyTransform(gA);
+    const lerpHex = (a, b, t) => {
+      const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+      const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+      const r = Math.round(ar + (br - ar) * t);
+      const g = Math.round(ag + (bg - ag) * t);
+      const bl = Math.round(ab + (bb - ab) * t);
+      return (r << 16) | (g << 8) | bl;
+    };
+    const drawVertexGradient = (gfx, pts, tl, tr, bl, br) => {
+      const N = 10;
+      const point = (u, v) => {
+        const tx = pts.tl.x + (pts.tr.x - pts.tl.x) * u;
+        const ty = pts.tl.y + (pts.tr.y - pts.tl.y) * u;
+        const bx = pts.bl.x + (pts.br.x - pts.bl.x) * u;
+        const by = pts.bl.y + (pts.br.y - pts.bl.y) * u;
+        return { x: tx + (bx - tx) * v, y: ty + (by - ty) * v };
+      };
+      const color = (u, v) => lerpHex(lerpHex(tl, tr, u), lerpHex(bl, br, u), v);
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          const u0 = i / N, u1 = (i + 1) / N, v0 = j / N, v1 = (j + 1) / N;
+          const p00 = point(u0, v0), p10 = point(u1, v0), p01 = point(u0, v1), p11 = point(u1, v1);
+          gfx.fillStyle(color((u0 + u1) * 0.5, (v0 + v1) * 0.5), 1);
+          gfx.fillTriangle(p00.x, p00.y, p10.x, p10.y, p11.x, p11.y);
+          gfx.fillTriangle(p00.x, p00.y, p11.x, p11.y, p01.x, p01.y);
+        }
+      }
+    };
+    const boundary = (gid) => (gid > 0 && level.getGradientBoundaryPoint ? level.getGradientBoundaryPoint(gid) : null);
     for (const g of active) {
       const c1 = cm ? cm.getHex(g.color1) : 0xffffff;
       const c2 = cm ? cm.getHex(g.color2) : 0x000000;
@@ -2139,10 +2304,51 @@ class GameScene extends UIScene {
       else if (k === 3) { tl = c2; tr = c2; bl = c1; br = c1; }
       else { tl = c1; tr = c2; bl = c1; br = c2; }
       const gfx = g.blending === 2 ? gA : gN;
-      gfx.fillGradientStyle(tl, tr, bl, br, 1);
-      gfx.fillRect(0, 0, w, h);
-      if (g.blending === 2) nA++; else nN++;
+      let drew = false;
+      if (g.vertexMode) {
+        // Vertex mode: Up, Down, Left and Right become the BL, BR, TL and TR points.
+        let pBL = boundary(g.boundaryUp);
+        let pBR = boundary(g.boundaryDown);
+        let pTL = boundary(g.boundaryLeft);
+        let pTR = boundary(g.boundaryRight);
+        const have = (pBL ? 1 : 0) + (pBR ? 1 : 0) + (pTL ? 1 : 0) + (pTR ? 1 : 0);
+        if (have === 3) {
+          if (!pTR) pTR = { x: pTL.x + pBR.x - pBL.x, y: pTL.y + pBR.y - pBL.y };
+          else if (!pBL) pBL = { x: pBR.x + pTL.x - pTR.x, y: pBR.y + pTL.y - pTR.y };
+          else if (!pBR) pBR = { x: pTR.x + pBL.x - pTL.x, y: pTR.y + pBL.y - pTL.y };
+          else if (!pTL) pTL = { x: pBL.x + pTR.x - pBR.x, y: pBL.y + pTR.y - pBR.y };
+        }
+        if (have >= 3) {
+          drawVertexGradient(gfx, { bl: pBL, br: pBR, tl: pTL, tr: pTR }, tl, tr, bl, br);
+          drew = true;
+        } else {
+          gfx.fillGradientStyle(tl, tr, bl, br, 1);
+          gfx.fillRect(viewLeft, viewTop, viewRight - viewLeft, viewBottom - viewTop);
+          drew = true;
+        }
+      } else {
+        const pU = boundary(g.boundaryUp);
+        const pD = boundary(g.boundaryDown);
+        const pL = boundary(g.boundaryLeft);
+        const pR = boundary(g.boundaryRight);
+        let left = pL ? pL.x : viewLeft;
+        let right = pR ? pR.x : viewRight;
+        let top = pU ? pU.y : viewTop;
+        let bottom = pD ? pD.y : viewBottom;
+        if (right < left) { const t = left; left = right; right = t; }
+        if (bottom < top) { const t = top; top = bottom; bottom = t; }
+        if (right - left > 0.5 && bottom - top > 0.5) {
+          gfx.fillGradientStyle(tl, tr, bl, br, 1);
+          gfx.fillRect(left, top, right - left, bottom - top);
+          drew = true;
+        }
+      }
+      if (drew) {
+        if (g.blending === 2) nA++; else nN++;
+      }
     }
+    gN.restore();
+    gA.restore();
     gN._wdDrawn = nN > 0;
     gA._wdDrawn = nA > 0;
   }
