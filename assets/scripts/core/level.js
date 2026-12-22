@@ -3431,13 +3431,19 @@ window.LevelObject = class LevelObject {
     if (parseInt(levelObj.id ?? 0, 10) === 1817) {
       const _raw = levelObj._raw;
       const pickupItemId = parseInt(_raw?.[80] ?? _raw?.["80"] ?? 1, 10);
+      const pickupCount = parseInt(_raw?.[77] ?? _raw?.["77"] ?? 1, 10);
+      const pickupMode = parseInt(_raw?.[88] ?? _raw?.["88"] ?? 0, 10) || 0;
+      const pickupModifier = parseFloat(_raw?.[449] ?? _raw?.["449"] ?? 2);
       this._pickupTriggers.push({
         ...triggerBase,
         x: levelObj.x * 2,
         y: levelObj.y * 2,
         touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
         itemId: Number.isFinite(pickupItemId) ? pickupItemId : 1,
-        count: parseInt(_raw?.[77] ?? _raw?.["77"] ?? 1, 10)
+        count: Number.isFinite(pickupCount) ? pickupCount : 1,
+        override: String(_raw?.[139] ?? _raw?.["139"] ?? "0") === "1",
+        multiplyDivide: pickupMode === 1 || pickupMode === 2 ? pickupMode : 0,
+        modifier: Number.isFinite(pickupModifier) ? pickupModifier : 2
       });
     }
 
@@ -7072,8 +7078,22 @@ window.LevelObject = class LevelObject {
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid)) return;
     const itemId = parseInt(trig.itemId ?? 0, 10);
     if (!itemId) return;
-    const count = parseInt(trig.count ?? 1, 10);
-    this._itemCounts[itemId] = (this._itemCounts[itemId] || 0) + count;
+    const countRaw = parseInt(trig.count ?? 1, 10);
+    const count = Number.isFinite(countRaw) ? countRaw : 1;
+    const current = parseInt(this._itemCounts[itemId] ?? 0, 10) || 0;
+    let next = current + count;
+    if (trig.override) {
+      next = count;
+    } else if (trig.multiplyDivide === 1 || trig.multiplyDivide === 2) {
+      const modifierRaw = trig.modifier === undefined ? 2 : Number(trig.modifier);
+      const modifier = Number.isFinite(modifierRaw) ? Math.fround(modifierRaw) : 2;
+      if (modifier !== 0) {
+        const base = Math.fround(current);
+        const result = trig.multiplyDivide === 1 ? Math.fround(base * modifier) : Math.fround(base / modifier);
+        next = Math.round(result);
+      }
+    }
+    this._itemCounts[itemId] = next;
     this._updateCounterLabels();
     this._checkCountTriggers(itemId, colorManager);
   }

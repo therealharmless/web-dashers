@@ -6484,16 +6484,64 @@ class LevelEditor {
   }
 
 
+  _getEditorPickupMode(saveObj) {
+    const raw = saveObj?._raw || {};
+    if (String(raw[139] ?? raw["139"] ?? "0") === "1") return 1;
+    const mode = parseInt(raw[88] ?? raw["88"] ?? 0, 10);
+    if (mode === 1) return 2;
+    if (mode === 2) return 3;
+    return 0;
+  }
+
+
+  _setEditorPickupMode(saveObj, value) {
+    if (!saveObj) return;
+    const parsed = parseInt(value ?? 0, 10);
+    const mode = parsed === 1 || parsed === 2 || parsed === 3 ? parsed : 0;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[139] = mode === 1 ? "1" : "0";
+    saveObj._raw["139"] = saveObj._raw[139];
+    saveObj._raw[88] = mode === 2 ? "1" : mode === 3 ? "2" : "0";
+    saveObj._raw["88"] = saveObj._raw[88];
+    this._syncEditorItemTrigger(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _getEditorItemTriggerModifier(saveObj) {
+    const raw = saveObj?._raw || {};
+    const parsed = parseFloat(raw[449] ?? raw["449"] ?? 2);
+    if (!Number.isFinite(parsed)) return 2;
+    return Math.max(0, Math.min(9999, Math.round(parsed * 1000) / 1000));
+  }
+
+
+  _setEditorItemTriggerModifier(saveObj, value) {
+    if (!saveObj) return;
+    const parsed = parseFloat(value ?? 2);
+    const modifier = Number.isFinite(parsed) ? Math.max(0, Math.min(9999, Math.round(parsed * 1000) / 1000)) : 2;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[449] = String(modifier);
+    saveObj._raw["449"] = String(modifier);
+    this._syncEditorItemTrigger(saveObj);
+    this._recordEditorHistory();
+  }
+
+
   _syncEditorItemTrigger(saveObj) {
     if (!saveObj) return;
     const linkedId = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : window.editorSelectedObject;
     const itemId = this._getEditorItemTriggerItemId(saveObj);
     const count = this._getEditorItemTriggerCount(saveObj);
     if (this._isEditorPickupTriggerId(saveObj.id)) {
+      const pickupMode = this._getEditorPickupMode(saveObj);
       for (const trig of this._level?._pickupTriggers || []) {
         if (!trig || trig.uid !== linkedId) continue;
         trig.itemId = itemId;
         trig.count = count;
+        trig.override = pickupMode === 1;
+        trig.multiplyDivide = pickupMode === 2 ? 1 : pickupMode === 3 ? 2 : 0;
+        trig.modifier = this._getEditorItemTriggerModifier(saveObj);
       }
     } else if (this._isEditorCountTriggerId(saveObj.id)) {
       for (const trig of this._level?._countTriggers || []) {
@@ -8438,7 +8486,7 @@ class LevelEditor {
     };
     const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
 
-    const makeStepperInput = ({ x, y, label, getValue, setValue }) => {
+    const makeStepperInput = ({ x, y, label, getValue, setValue, decimal = false }) => {
       inner.add(this.add.bitmapText(x, y - 56, "goldFont", label, 27).setOrigin(0.5));
       const inputW = 102;
       const inputH = 58;
@@ -8451,7 +8499,14 @@ class LevelEditor {
       let focused = false;
       let valueText = String(getValue());
       let beforeFocus = valueText;
-      const normalize = (raw) => Math.max(0, Math.min(9999, parseInt(raw, 10) || 0));
+      const normalize = (raw) => {
+        if (decimal) {
+          const parsed = parseFloat(String(raw ?? "").replace(",", "."));
+          if (!Number.isFinite(parsed)) return 0;
+          return Math.max(0, Math.min(9999, Math.round(parsed * 1000) / 1000));
+        }
+        return Math.max(0, Math.min(9999, parseInt(raw, 10) || 0));
+      };
       const render = () => {
         bg.clear();
         bg.fillStyle(0x000000, 0.43);
@@ -8497,7 +8552,8 @@ class LevelEditor {
           if (!focused) return false;
           if (event.key === "Enter") blur(true);
           else if (event.key === "Backspace") { valueText = valueText.slice(0, -1); render(); }
-          else if (/^[0-9]$/.test(event.key) && valueText.length < 5) { valueText += event.key; render(); }
+          else if (decimal && event.key === "." && !valueText.includes(".") && valueText.length < 7) { valueText += "."; render(); }
+          else if (/^[0-9]$/.test(event.key) && valueText.length < (decimal ? 7 : 5)) { valueText += event.key; render(); }
           else if (event.key.length !== 1) return false;
           return true;
         },
@@ -8559,21 +8615,50 @@ class LevelEditor {
 
     if (isPickup) {
       makeStepperInput({
-        x: -160,
-        y: -110,
+        x: -250,
+        y: -135,
         label: "Item ID",
         getValue: () => this._getEditorItemTriggerItemId(saveObj),
         setValue: (value) => this._setEditorItemTriggerItemId(saveObj, value)
       });
       makeStepperInput({
-        x: 160,
-        y: -110,
+        x: 0,
+        y: -135,
         label: "Count",
         getValue: () => this._getEditorItemTriggerCount(saveObj),
         setValue: (value) => this._setEditorItemTriggerCount(saveObj, value)
       });
-      addTouchToggle(-230, 45);
-      addSpawnToggle(40, 45);
+      makeStepperInput({
+        x: 250,
+        y: -135,
+        label: "Modifier",
+        decimal: true,
+        getValue: () => this._getEditorItemTriggerModifier(saveObj),
+        setValue: (value) => this._setEditorItemTriggerModifier(saveObj, value)
+      });
+
+      inner.add(this.add.bitmapText(0, -72, "goldFont", "Mode", 25).setOrigin(0.5));
+      const pickupModeToggles = [];
+      const makePickupModeToggle = (x, label, value) => {
+        const toggle = makeToggle(
+          x,
+          -28,
+          label,
+          () => this._getEditorPickupMode(saveObj) === value,
+          () => {
+            const current = this._getEditorPickupMode(saveObj);
+            this._setEditorPickupMode(saveObj, current === value ? 0 : value);
+            for (const entry of pickupModeToggles) entry.refresh();
+          }
+        );
+        pickupModeToggles.push(toggle);
+      };
+      makePickupModeToggle(-280, "Override", 1);
+      makePickupModeToggle(-70, "Multiply", 2);
+      makePickupModeToggle(140, "Divide", 3);
+
+      addTouchToggle(-230, 48);
+      addSpawnToggle(40, 48);
     } else {
       makeStepperInput({
         x: -250,
@@ -10342,6 +10427,10 @@ LevelEditor.methodNames = [
   "_setEditorItemTriggerComparison",
   "_getEditorItemTriggerActivate",
   "_setEditorItemTriggerActivate",
+  "_getEditorPickupMode",
+  "_setEditorPickupMode",
+  "_getEditorItemTriggerModifier",
+  "_setEditorItemTriggerModifier",
   "_syncEditorItemTrigger",
   "_openEditorItemTriggerOptionsPopup",
   "_openEditorTextObjectOptionsPopup",
