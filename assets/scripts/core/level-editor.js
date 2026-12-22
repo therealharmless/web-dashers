@@ -6363,11 +6363,55 @@ class LevelEditor {
         this._openEditorSpawnTriggerOptionsPopup(saveObj);
     } else if (this._isEditorStartPositionId(saveObj.id)) {
         this._openEditorStartPositionOptionsPopup(saveObj);
+    } else if (this._isEditorCounterLabelId(saveObj.id)) {
+        this._openEditorCounterLabelOptionsPopup(saveObj);
     } else if (this._isEditorTextObjectId(saveObj.id)) {
         this._openEditorTextObjectOptionsPopup(saveObj);
     } else {
         this._openEditorComingSoonTriggerPopup(saveObj);
     }
+  }
+
+
+  _isEditorCounterLabelId(id) {
+    return parseInt(id ?? 0, 10) === 1615;
+  }
+
+
+  _getEditorCounterLabelSpecial(saveObj) {
+    const raw = saveObj?._raw || {};
+    const value = parseInt(raw[390] ?? raw["390"] ?? 0, 10);
+    return value === -1 || value === -2 || value === -3 ? value : 0;
+  }
+
+
+  _setEditorCounterLabelSpecial(saveObj, value) {
+    if (!saveObj) return;
+    const parsed = parseInt(value ?? 0, 10);
+    const special = parsed === -1 || parsed === -2 || parsed === -3 ? parsed : 0;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[390] = String(special);
+    saveObj._raw["390"] = String(special);
+    this._syncEditorCounterLabelEntries(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _syncEditorCounterLabelEntries(saveObj) {
+    if (!saveObj) return;
+    const linkedId = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : window.editorSelectedObject;
+    const entries = this._level?._counterLabels;
+    if (!Array.isArray(entries)) return;
+    const special = this._getEditorCounterLabelSpecial(saveObj);
+    const timeCounter = this._getEditorTriggerBool(saveObj, 466);
+    const secondsOnly = this._getEditorTriggerBool(saveObj, 389);
+    for (const entry of entries) {
+      if (!entry || entry.uid !== linkedId) continue;
+      entry.special = special;
+      entry.timeCounter = timeCounter;
+      entry.secondsOnly = secondsOnly;
+    }
+    this._level?._updateCounterLabels?.();
   }
 
 
@@ -8166,6 +8210,101 @@ class LevelEditor {
     optionDefs.forEach((opt, i) => makeToggle(opt.label, opt.key, -130 + i * 80));
   }
 
+  _openEditorCounterLabelOptionsPopup(saveObj) {
+    if (!saveObj) return;
+    this._closeEditorObjectOptionsPopup();
+
+    const sw = screenWidth;
+    const sh = screenHeight;
+    const panelW = 700;
+    const panelH = 520;
+    const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
+    this._editorObjectOptionsPopup = root;
+
+    const blocker = this.add.rectangle(0, 0, sw, sh, 0x000000, 0.45).setOrigin(0).setInteractive();
+    root.add(blocker);
+
+    const inner = this.add.container(sw / 2, sh / 2 + 6);
+    root.add(inner);
+
+    const corner = this.textures.exists("GJ_square01") ? this.textures.get("GJ_square01").source[0].width * 0.325 : 24;
+    inner.add(this._drawScale9(0, 0, panelW, panelH, "GJ_square01", corner, 0xffffff, 1));
+    inner.add(this.add.bitmapText(0, -(panelH / 2) + 42, "bigFont", "Counter Label", 35).setOrigin(0.5));
+
+    const blurAll = () => {};
+
+    const makeToggle = (x, y, label, getChecked, onToggle) => {
+      const row = this.add.container(x, y);
+      const check = this.add.image(0, 0, "GJ_GameSheet03", "GJ_checkOff_001.png").setScale(0.82).setInteractive();
+      const text = this.add.bitmapText(42, -2, "bigFont", label, 23).setOrigin(0, 0.5).setInteractive();
+      row.add([check, text]);
+      inner.add(row);
+      const refresh = () => {
+        const checked = getChecked();
+        check.setTexture("GJ_GameSheet03", checked ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png");
+      };
+      const toggle = () => {
+        blurAll(true);
+        onToggle();
+        refresh();
+      };
+      this._makeBouncyButton(check, 0.82, toggle);
+      text.on("pointerdown", toggle);
+      refresh();
+      return { refresh };
+    };
+
+    const timeCounterToggle = makeToggle(
+      -270,
+      -125,
+      "Time Counter",
+      () => this._getEditorTriggerBool(saveObj, 466),
+      () => {
+        this._setEditorTriggerBool(saveObj, 466, !this._getEditorTriggerBool(saveObj, 466));
+        this._syncEditorCounterLabelEntries(saveObj);
+      }
+    );
+
+    makeToggle(
+      -270,
+      -60,
+      "Seconds Only",
+      () => this._getEditorTriggerBool(saveObj, 389),
+      () => {
+        this._setEditorTriggerBool(saveObj, 389, !this._getEditorTriggerBool(saveObj, 389));
+        this._syncEditorCounterLabelEntries(saveObj);
+      }
+    );
+
+    inner.add(this.add.bitmapText(0, 20, "goldFont", "Show Value", 27).setOrigin(0.5));
+
+    const specialToggles = [];
+    const makeSpecialToggle = (x, label, value) => {
+      const toggle = makeToggle(
+        x,
+        90,
+        label,
+        () => this._getEditorCounterLabelSpecial(saveObj) === value,
+        () => {
+          const next = this._getEditorCounterLabelSpecial(saveObj) === value ? 0 : value;
+          this._setEditorCounterLabelSpecial(saveObj, next);
+          for (const entry of specialToggles) entry.refresh();
+        }
+      );
+      specialToggles.push(toggle);
+    };
+
+    makeSpecialToggle(-273, "Main Time", -1);
+    makeSpecialToggle(-42, "Points", -2);
+    makeSpecialToggle(152, "Attempts", -3);
+
+    timeCounterToggle.refresh();
+    this._makeEditorOkButton(inner, 0, (panelH / 2) - 48, "OK", () => {
+      this._closeEditorObjectOptionsPopup();
+    });
+  }
+
+
   _openEditorTextObjectOptionsPopup(saveObj) {
     this._closeEditorObjectOptionsPopup();
 
@@ -9602,6 +9741,11 @@ LevelEditor.methodNames = [
   "_openEditorColorTriggerChannelPopup",
   "_openEditorStartPositionOptionsPopup",
   "_openEditorStartPositionSettingsPopup",
+  "_isEditorCounterLabelId",
+  "_getEditorCounterLabelSpecial",
+  "_setEditorCounterLabelSpecial",
+  "_syncEditorCounterLabelEntries",
+  "_openEditorCounterLabelOptionsPopup",
   "_openEditorTextObjectOptionsPopup",
   "_openEditorComingSoonTriggerPopup",
   "_openEditorLevelSettingsPopup",
