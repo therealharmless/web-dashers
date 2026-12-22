@@ -3428,19 +3428,20 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1817 && (levelObj._raw?.[80] !== undefined || levelObj._raw?.["80"] !== undefined)) {
+    if (parseInt(levelObj.id ?? 0, 10) === 1817) {
       const _raw = levelObj._raw;
+      const pickupItemId = parseInt(_raw?.[80] ?? _raw?.["80"] ?? 1, 10);
       this._pickupTriggers.push({
         ...triggerBase,
         x: levelObj.x * 2,
         y: levelObj.y * 2,
         touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
-        itemId: parseInt(_raw[80] ?? 0, 10),
-        count: parseInt(_raw[77] ?? 1, 10)
+        itemId: Number.isFinite(pickupItemId) ? pickupItemId : 1,
+        count: parseInt(_raw?.[77] ?? _raw?.["77"] ?? 1, 10)
       });
     }
 
-    if (levelObj.id === 1611) {
+    if (parseInt(levelObj.id ?? 0, 10) === 1611) {
       const _raw = levelObj._raw;
       this._countTriggers.push({
         ...triggerBase,
@@ -3455,7 +3456,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1811) {
+    if (parseInt(levelObj.id ?? 0, 10) === 1811) {
       const _raw = levelObj._raw;
       this._instantCountTriggers.push({
         ...triggerBase,

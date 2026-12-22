@@ -3224,6 +3224,13 @@ class LevelEditor {
         saveData._raw["54"] = "90";
     }
 
+    if (numericObjectId === 1817) {
+        saveData._raw[80] = "1";
+        saveData._raw["80"] = "1";
+        saveData._raw[77] = "1";
+        saveData._raw["77"] = "1";
+    }
+
     if (objectDef.textObject) {
         const defaultText = String(objectDef.defaultText || "A");
         saveData.text = defaultText;
@@ -6376,11 +6383,133 @@ class LevelEditor {
         this._openEditorStartPositionOptionsPopup(saveObj);
     } else if (this._isEditorCounterLabelId(saveObj.id)) {
         this._openEditorCounterLabelOptionsPopup(saveObj);
+    } else if (this._isEditorItemTriggerId(saveObj.id)) {
+        this._openEditorItemTriggerOptionsPopup(saveObj);
     } else if (this._isEditorTextObjectId(saveObj.id)) {
         this._openEditorTextObjectOptionsPopup(saveObj);
     } else {
         this._openEditorComingSoonTriggerPopup(saveObj);
     }
+  }
+
+
+  _isEditorPickupTriggerId(id) {
+    return parseInt(id ?? 0, 10) === 1817;
+  }
+
+
+  _isEditorCountTriggerId(id) {
+    return parseInt(id ?? 0, 10) === 1611;
+  }
+
+
+  _isEditorInstantCountTriggerId(id) {
+    return parseInt(id ?? 0, 10) === 1811;
+  }
+
+
+  _isEditorItemTriggerId(id) {
+    return this._isEditorPickupTriggerId(id) || this._isEditorCountTriggerId(id) || this._isEditorInstantCountTriggerId(id);
+  }
+
+
+  _getEditorItemTriggerItemId(saveObj) {
+    const raw = saveObj?._raw || {};
+    const fallback = this._isEditorPickupTriggerId(saveObj?.id) ? 1 : 0;
+    const value = parseInt(raw[80] ?? raw["80"] ?? fallback, 10);
+    return Number.isFinite(value) ? Math.max(0, Math.min(9999, value)) : fallback;
+  }
+
+
+  _setEditorItemTriggerItemId(saveObj, value) {
+    if (!saveObj) return;
+    const parsed = parseInt(value ?? 0, 10);
+    const itemId = Number.isFinite(parsed) ? Math.max(0, Math.min(9999, parsed)) : 0;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[80] = String(itemId);
+    saveObj._raw["80"] = String(itemId);
+    this._syncEditorItemTrigger(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _getEditorItemTriggerCount(saveObj) {
+    const raw = saveObj?._raw || {};
+    const fallback = this._isEditorPickupTriggerId(saveObj?.id) ? 1 : 0;
+    const value = parseInt(raw[77] ?? raw["77"] ?? fallback, 10);
+    return Number.isFinite(value) ? Math.max(0, Math.min(9999, value)) : fallback;
+  }
+
+
+  _setEditorItemTriggerCount(saveObj, value) {
+    if (!saveObj) return;
+    const parsed = parseInt(value ?? 0, 10);
+    const count = Number.isFinite(parsed) ? Math.max(0, Math.min(9999, parsed)) : 0;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[77] = String(count);
+    saveObj._raw["77"] = String(count);
+    this._syncEditorItemTrigger(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _getEditorItemTriggerComparison(saveObj) {
+    const raw = saveObj?._raw || {};
+    const value = parseInt(raw[88] ?? raw["88"] ?? 0, 10);
+    return value === 1 || value === 2 ? value : 0;
+  }
+
+
+  _setEditorItemTriggerComparison(saveObj, value) {
+    if (!saveObj) return;
+    const parsed = parseInt(value ?? 0, 10);
+    const comparison = parsed === 1 || parsed === 2 ? parsed : 0;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[88] = String(comparison);
+    saveObj._raw["88"] = String(comparison);
+    this._syncEditorItemTrigger(saveObj);
+    this._recordEditorHistory();
+  }
+
+
+  _getEditorItemTriggerActivate(saveObj) {
+    const raw = saveObj?._raw || {};
+    return String(raw[56] ?? raw["56"] ?? "1") === "1";
+  }
+
+
+  _setEditorItemTriggerActivate(saveObj, enabled) {
+    if (!saveObj) return;
+    this._setEditorTriggerBool(saveObj, 56, !!enabled);
+  }
+
+
+  _syncEditorItemTrigger(saveObj) {
+    if (!saveObj) return;
+    const linkedId = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : window.editorSelectedObject;
+    const itemId = this._getEditorItemTriggerItemId(saveObj);
+    const count = this._getEditorItemTriggerCount(saveObj);
+    if (this._isEditorPickupTriggerId(saveObj.id)) {
+      for (const trig of this._level?._pickupTriggers || []) {
+        if (!trig || trig.uid !== linkedId) continue;
+        trig.itemId = itemId;
+        trig.count = count;
+      }
+    } else if (this._isEditorCountTriggerId(saveObj.id)) {
+      for (const trig of this._level?._countTriggers || []) {
+        if (!trig || trig.uid !== linkedId) continue;
+        trig.itemId = itemId;
+        trig.targetCount = count;
+      }
+    } else if (this._isEditorInstantCountTriggerId(saveObj.id)) {
+      for (const trig of this._level?._instantCountTriggers || []) {
+        if (!trig || trig.uid !== linkedId) continue;
+        trig.itemId = itemId;
+        trig.targetCount = count;
+        trig.comparison = this._getEditorItemTriggerComparison(saveObj);
+      }
+    }
+    this._level?._updateCounterLabels?.();
   }
 
 
@@ -6517,6 +6646,8 @@ class LevelEditor {
     updateList(this._level?._pulseTriggers);
     updateList(this._level?._spawnTriggers);
     updateList(this._level?._toggleTriggers);
+    updateList(this._level?._countTriggers);
+    updateList(this._level?._instantCountTriggers);
     this._syncEditorToggleOrbColliders(saveObj);
     this._refreshSelectedTriggerTargetLabel();
     this._level?.updateTriggerEditorVisuals?.();
@@ -6547,6 +6678,7 @@ class LevelEditor {
         if (rawKey === "56") trigger.activate = !!enabled;
         if (rawKey === "58") trigger.lockX = !!enabled;
         if (rawKey === "59") trigger.lockY = !!enabled;
+        if (rawKey === "104") trigger.multiActivate = !!enabled;
         if (rawKey === "302") trigger.lockCameraX = !!enabled;
         if (rawKey === "303") trigger.lockCameraY = !!enabled;
       }
@@ -6560,6 +6692,9 @@ class LevelEditor {
     updateList(this._level?._spawnTriggers);
     updateList(this._level?._timeWarpTriggers);
     updateList(this._level?._toggleTriggers);
+    updateList(this._level?._pickupTriggers);
+    updateList(this._level?._countTriggers);
+    updateList(this._level?._instantCountTriggers);
     this._syncEditorToggleOrbColliders(saveObj);
     this._level?.updateTriggerEditorVisuals?.();
     this._recordEditorHistory();
@@ -7657,6 +7792,9 @@ class LevelEditor {
     updateList(this._level?._pulseTriggers);
     updateList(this._level?._spawnTriggers);
     updateList(this._level?._timeWarpTriggers);
+    updateList(this._level?._pickupTriggers);
+    updateList(this._level?._countTriggers);
+    updateList(this._level?._instantCountTriggers);
 
     if (this._level?.updateTriggerEditorVisuals) this._level.updateTriggerEditorVisuals();
     this._recordEditorHistory();
@@ -8267,6 +8405,260 @@ class LevelEditor {
 
     optionDefs.forEach((opt, i) => makeToggle(opt.label, opt.key, -130 + i * 80));
   }
+
+  _openEditorItemTriggerOptionsPopup(saveObj) {
+    if (!saveObj) return;
+    this._closeEditorObjectOptionsPopup();
+
+    const isPickup = this._isEditorPickupTriggerId(saveObj.id);
+    const isInstant = this._isEditorInstantCountTriggerId(saveObj.id);
+    const title = isPickup ? "Pickup Trigger" : isInstant ? "Instant Count Trigger" : "Count Trigger";
+    const sw = screenWidth;
+    const sh = screenHeight;
+    const panelW = 760;
+    const panelH = 560;
+    const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
+    this._editorObjectOptionsPopup = root;
+
+    const blocker = this.add.rectangle(0, 0, sw, sh, 0x000000, 0.45).setOrigin(0).setInteractive();
+    root.add(blocker);
+
+    const inner = this.add.container(sw / 2, sh / 2 + 6);
+    root.add(inner);
+
+    const corner = this.textures.exists("GJ_square01") ? this.textures.get("GJ_square01").source[0].width * 0.325 : 24;
+    inner.add(this._drawScale9(0, 0, panelW, panelH, "GJ_square01", corner, 0xffffff, 1));
+    inner.add(this.add.bitmapText(0, -(panelH / 2) + 42, "bigFont", title, 35).setOrigin(0.5));
+
+    const focusedInputs = [];
+    const stopInputEvent = (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      event?.stopImmediatePropagation?.();
+    };
+    const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
+
+    const makeStepperInput = ({ x, y, label, getValue, setValue }) => {
+      inner.add(this.add.bitmapText(x, y - 56, "goldFont", label, 27).setOrigin(0.5));
+      const inputW = 102;
+      const inputH = 58;
+      const bg = this.add.graphics();
+      const text = this.add.bitmapText(x, y, "bigFont", "", 32).setOrigin(0.5).setTint(0xffffff);
+      const hit = this.add.rectangle(x, y, inputW, inputH + 4, 0xffffff, 0.001).setOrigin(0.5).setInteractive();
+      const leftArrow = this.add.image(x - 88, y + 1, "GJ_GameSheet03", "edit_leftBtn_001.png").setScale(0.9).setInteractive();
+      const rightArrow = this.add.image(x + 88, y + 1, "GJ_GameSheet03", "edit_leftBtn_001.png").setScale(0.9).setFlipX(true).setInteractive();
+      inner.add([bg, text, hit, leftArrow, rightArrow]);
+      let focused = false;
+      let valueText = String(getValue());
+      let beforeFocus = valueText;
+      const normalize = (raw) => Math.max(0, Math.min(9999, parseInt(raw, 10) || 0));
+      const render = () => {
+        bg.clear();
+        bg.fillStyle(0x000000, 0.43);
+        bg.fillRoundedRect(x - inputW / 2, y - inputH / 2, inputW, inputH, 10);
+        if (!focused) valueText = String(normalize(getValue()));
+        text.setText(`${focused ? valueText : String(normalize(getValue()))}${focused ? "|" : ""}`);
+      };
+      const commit = () => { setValue(normalize(valueText)); render(); };
+      const blur = (commitValue = false) => {
+        if (!focused) return;
+        if (commitValue) commit();
+        focused = false;
+        if (!focusedInputs.some(input => input !== entry && input.focused())) this._editorTextInputFocused = false;
+        render();
+      };
+      const cancel = () => {
+        if (!focused) return;
+        valueText = beforeFocus;
+        focused = false;
+        if (!focusedInputs.some(input => input !== entry && input.focused())) this._editorTextInputFocused = false;
+        render();
+      };
+      const focus = (pointer) => {
+        blurAll(true);
+        valueText = String(normalize(getValue()));
+        beforeFocus = valueText;
+        focused = true;
+        this._editorTextInputFocused = true;
+        render();
+        stopInputEvent(pointer?.event);
+      };
+      const isInside = (pointer) => Math.abs(pointer.x - (sw / 2 + x)) <= inputW / 2 && Math.abs(pointer.y - (sh / 2 + 6 + y)) <= (inputH + 4) / 2;
+      const stepValue = (delta) => { blur(true); setValue(normalize(getValue()) + delta); render(); };
+      hit.on("pointerdown", focus);
+      this._makeBouncyButton(leftArrow, 0.9, () => stepValue(-1));
+      this._makeBouncyButton(rightArrow, 0.9, () => stepValue(1));
+      const entry = {
+        focused: () => focused,
+        blur,
+        cancel,
+        isInside,
+        handleKey: (event) => {
+          if (!focused) return false;
+          if (event.key === "Enter") blur(true);
+          else if (event.key === "Backspace") { valueText = valueText.slice(0, -1); render(); }
+          else if (/^[0-9]$/.test(event.key) && valueText.length < 5) { valueText += event.key; render(); }
+          else if (event.key.length !== 1) return false;
+          return true;
+        },
+        render
+      };
+      focusedInputs.push(entry);
+      render();
+      return entry;
+    };
+
+    const itemToggles = [];
+    const makeToggle = (x, y, label, getChecked, onToggle) => {
+      const row = this.add.container(x, y);
+      const check = this.add.image(0, 0, "GJ_GameSheet03", "GJ_checkOff_001.png").setScale(0.82).setInteractive();
+      const text = this.add.bitmapText(42, -2, "bigFont", label, 23).setOrigin(0, 0.5).setInteractive();
+      row.add([check, text]);
+      inner.add(row);
+      const refresh = () => {
+        const checked = getChecked();
+        check.setTexture("GJ_GameSheet03", checked ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png");
+      };
+      const toggle = () => {
+        blurAll(true);
+        onToggle();
+        for (const entry of itemToggles) entry.refresh();
+      };
+      this._makeBouncyButton(check, 0.82, toggle);
+      text.on("pointerdown", toggle);
+      refresh();
+      return { refresh };
+    };
+    const addToggle = (x, y, label, getChecked, onToggle) => {
+      const toggle = makeToggle(x, y, label, getChecked, onToggle);
+      itemToggles.push(toggle);
+      return toggle;
+    };
+    const addTouchToggle = (x, y) => addToggle(
+      x,
+      y,
+      "Touch Trigger",
+      () => this._getEditorTriggerBool(saveObj, 11),
+      () => {
+        const next = !this._getEditorTriggerBool(saveObj, 11);
+        if (next && this._isEditorTriggerSpawnTriggered(saveObj)) this._setEditorTriggerSpawnTriggered(saveObj, false);
+        this._setEditorTriggerBool(saveObj, 11, next);
+      }
+    );
+    const addSpawnToggle = (x, y) => addToggle(
+      x,
+      y,
+      "Spawn Trigger",
+      () => this._isEditorTriggerSpawnTriggered(saveObj),
+      () => {
+        const next = !this._isEditorTriggerSpawnTriggered(saveObj);
+        if (next && this._getEditorTriggerBool(saveObj, 11)) this._setEditorTriggerBool(saveObj, 11, false);
+        this._setEditorTriggerSpawnTriggered(saveObj, next);
+      }
+    );
+
+    if (isPickup) {
+      makeStepperInput({
+        x: -160,
+        y: -110,
+        label: "Item ID",
+        getValue: () => this._getEditorItemTriggerItemId(saveObj),
+        setValue: (value) => this._setEditorItemTriggerItemId(saveObj, value)
+      });
+      makeStepperInput({
+        x: 160,
+        y: -110,
+        label: "Count",
+        getValue: () => this._getEditorItemTriggerCount(saveObj),
+        setValue: (value) => this._setEditorItemTriggerCount(saveObj, value)
+      });
+      addTouchToggle(-230, 45);
+      addSpawnToggle(40, 45);
+    } else {
+      makeStepperInput({
+        x: -250,
+        y: -135,
+        label: "Item ID",
+        getValue: () => this._getEditorItemTriggerItemId(saveObj),
+        setValue: (value) => this._setEditorItemTriggerItemId(saveObj, value)
+      });
+      makeStepperInput({
+        x: 0,
+        y: -135,
+        label: "Target Count",
+        getValue: () => this._getEditorItemTriggerCount(saveObj),
+        setValue: (value) => this._setEditorItemTriggerCount(saveObj, value)
+      });
+      makeStepperInput({
+        x: 250,
+        y: -135,
+        label: "Group ID",
+        getValue: () => this._getEditorTriggerTargetGroup(saveObj),
+        setValue: (value) => this._setEditorTriggerTargetGroup(saveObj, value)
+      });
+
+      if (isInstant) {
+        addToggle(-290, -50, "Activate Group", () => this._getEditorItemTriggerActivate(saveObj), () => this._setEditorItemTriggerActivate(saveObj, !this._getEditorItemTriggerActivate(saveObj)));
+        addTouchToggle(30, -50);
+        addSpawnToggle(-290, 20);
+
+        inner.add(this.add.bitmapText(0, 85, "goldFont", "Comparison", 27).setOrigin(0.5));
+        const comparisonToggles = [];
+        const makeComparisonToggle = (x, label, value) => {
+          const toggle = makeToggle(
+            x,
+            130,
+            label,
+            () => this._getEditorItemTriggerComparison(saveObj) === value,
+            () => {
+              this._setEditorItemTriggerComparison(saveObj, value);
+              for (const entry of comparisonToggles) entry.refresh();
+            }
+          );
+          comparisonToggles.push(toggle);
+        };
+        makeComparisonToggle(-240, "Equals", 0);
+        makeComparisonToggle(-50, "Larger", 1);
+        makeComparisonToggle(150, "Smaller", 2);
+      } else {
+        addToggle(-300, -50, "Activate Group", () => this._getEditorItemTriggerActivate(saveObj), () => this._setEditorItemTriggerActivate(saveObj, !this._getEditorItemTriggerActivate(saveObj)));
+        addToggle(-20, -50, "Multi Activate", () => this._getEditorTriggerBool(saveObj, 104), () => this._setEditorTriggerBool(saveObj, 104, !this._getEditorTriggerBool(saveObj, 104)));
+        addTouchToggle(-300, 30);
+        addSpawnToggle(-20, 30);
+      }
+    }
+
+    this._editorGroupInputPointerDownHandler = (pointer) => {
+      if (!this._editorObjectOptionsPopup) return;
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.isInside(pointer)) return;
+      focusedInput.blur(true);
+    };
+    this.input.on("pointerdown", this._editorGroupInputPointerDownHandler);
+
+    this._editorObjectOptionsKeyHandler = (event) => {
+      if (!this._editorObjectOptionsPopup) return;
+      if (event.key === "Escape") {
+        const focusedInput = focusedInputs.find(entry => entry.focused());
+        if (focusedInput) focusedInput.cancel();
+        else this._closeEditorObjectOptionsPopup();
+        stopInputEvent(event);
+        return;
+      }
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.handleKey(event)) stopInputEvent(event);
+    };
+    window.addEventListener("keydown", this._editorObjectOptionsKeyHandler);
+
+    for (const input of focusedInputs) input.render?.();
+    this._makeEditorOkButton(inner, 0, (panelH / 2) - 48, "OK", () => {
+      blurAll(true);
+      this._closeEditorObjectOptionsPopup();
+    });
+  }
+
 
   _openEditorCounterLabelOptionsPopup(saveObj) {
     if (!saveObj) return;
@@ -9938,6 +10330,20 @@ LevelEditor.methodNames = [
   "_setEditorCounterLabelItemId",
   "_syncEditorCounterLabelEntries",
   "_openEditorCounterLabelOptionsPopup",
+  "_isEditorPickupTriggerId",
+  "_isEditorCountTriggerId",
+  "_isEditorInstantCountTriggerId",
+  "_isEditorItemTriggerId",
+  "_getEditorItemTriggerItemId",
+  "_setEditorItemTriggerItemId",
+  "_getEditorItemTriggerCount",
+  "_setEditorItemTriggerCount",
+  "_getEditorItemTriggerComparison",
+  "_setEditorItemTriggerComparison",
+  "_getEditorItemTriggerActivate",
+  "_setEditorItemTriggerActivate",
+  "_syncEditorItemTrigger",
+  "_openEditorItemTriggerOptionsPopup",
   "_openEditorTextObjectOptionsPopup",
   "_openEditorComingSoonTriggerPopup",
   "_openEditorLevelSettingsPopup",
