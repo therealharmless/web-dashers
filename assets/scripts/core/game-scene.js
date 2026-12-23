@@ -4159,7 +4159,9 @@ class GameScene extends UIScene {
         this._checkTouchGameplayRotateTriggers(playerX, this._state.y);
         if (this._isDual && !this._state2.isDead) this._checkTouchGameplayRotateTriggers(playerX, this._state2.y);
         this._level.checkShaderTriggers?.(playerX, this._state.y);
+        if (this._isDual && !this._state2.isDead) this._level.checkShaderTriggers?.(playerX, this._state2.y);
         this._checkCameraTriggers(playerX, this._state.y);
+        if (this._isDual && !this._state2.isDead) this._checkCameraTriggers(playerX, this._state2.y);
         this._level.checkOptionsTriggers?.(playerX);
         this._level.checkTouchOptionsTriggers?.(playerX, this._state.y);
         if (this._isDual && !this._state2.isDead) this._level.checkTouchOptionsTriggers?.(playerX, this._state2.y);
@@ -4179,6 +4181,7 @@ class GameScene extends UIScene {
           if (this._isDual && !this._state2.isDead) this._level.checkTouchBgTriggers(playerX, this._state2.y);
         }
         this._level.checkGradientTriggers?.(playerX, this._state.y);
+        if (this._isDual && !this._state2.isDead) this._level.checkGradientTriggers?.(playerX, this._state2.y);
         this._level.checkSpawnTriggers(playerX);
         if (this._level.checkTouchSpawnTriggers) {
             this._level.checkTouchSpawnTriggers(playerX, this._state.y);

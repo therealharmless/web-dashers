@@ -700,6 +700,9 @@ class LevelEditor {
     this._level.resetEnterEffectTriggers();
     this._level.resetSpawnTriggers();
     this._level.resetMoveTriggers();
+    this._level.resetScaleTriggers?.();
+    this._level.resetOptionsTriggers?.();
+    this._level.resetBgTriggers?.();
     this._level.resetStopTriggers?.();
     this._level.resetFollowPlayerYTriggers?.();
     this._level.resetFollowTriggers?.();
@@ -1295,11 +1298,15 @@ class LevelEditor {
   _editorPlaytestPress() {
     if (this._state.isDead) return;
 
-    this._state.upKeyDown = true;
-    this._state.upKeyPressed = true;
-    this._state.queuedHold = true;
-    this._state._orbActivationConsumedForPress = false;
-    if (this._isDual && this._state2 && !this._state2.isDead) {
+    const primaryDisabled = !!this._level?.player1ControlsDisabled;
+    const secondaryDisabled = !!this._level?.player2ControlsDisabled;
+    if (!primaryDisabled) {
+        this._state.upKeyDown = true;
+        this._state.upKeyPressed = true;
+        this._state.queuedHold = true;
+        this._state._orbActivationConsumedForPress = false;
+    }
+    if (this._isDual && this._state2 && !this._state2.isDead && !secondaryDisabled) {
         this._state2.upKeyDown = true;
         this._state2.upKeyPressed = true;
         this._state2.queuedHold = true;
@@ -1307,11 +1314,13 @@ class LevelEditor {
     }
 
     const primaryGravityBefore = !!this._state.gravityFlipped;
-    if (!this._state.isFlying && !this._state.isWave && !this._state.isUfo && !this._state.isSwing && this._state.canJump) {
-        this._player.updateJump(0);
-    } else if (this._state.isUfo) {
-        if (!this._player._shouldPrioritizeUfoOrbInput?.()) {
+    if (!primaryDisabled) {
+        if (!this._state.isFlying && !this._state.isWave && !this._state.isUfo && !this._state.isSwing && this._state.canJump) {
             this._player.updateJump(0);
+        } else if (this._state.isUfo) {
+            if (!this._player._shouldPrioritizeUfoOrbInput?.()) {
+                this._player.updateJump(0);
+            }
         }
     }
     const primaryGravityChanged = this._isDual && !!this._state.gravityFlipped !== primaryGravityBefore;
@@ -1323,7 +1332,7 @@ class LevelEditor {
         }) || false;
     }
 
-    if (this._isDual && this._player2 && this._state2 && !this._state2.isDead) {
+    if (this._isDual && this._player2 && this._state2 && !this._state2.isDead && !secondaryDisabled) {
         if (this._shouldSuppressDualGravityAction?.(this._state2, primaryGravitySynced)) {
             this._state2.upKeyPressed = false;
             this._state2.queuedHold = false;
@@ -1542,6 +1551,30 @@ class LevelEditor {
             }
 
             this._level.checkMoveTriggers(playerX);
+            this._level.checkOptionsTriggers?.(playerX);
+            if (this._level.checkTouchOptionsTriggers) {
+                this._level.checkTouchOptionsTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchOptionsTriggers(playerX, this._state2.y);
+                }
+            }
+            if (this._level.player1ControlsDisabled) {
+                this._state.upKeyDown = false;
+                this._state.upKeyPressed = false;
+                this._state.queuedHold = false;
+            }
+            if (this._isDual && this._level.player2ControlsDisabled) {
+                this._state2.upKeyDown = false;
+                this._state2.upKeyPressed = false;
+                this._state2.queuedHold = false;
+            }
+            this._level.checkBgTriggers?.(playerX);
+            if (this._level.checkTouchBgTriggers) {
+                this._level.checkTouchBgTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchBgTriggers(playerX, this._state2.y);
+                }
+            }
             this._level.checkSpawnTriggers(playerX);
             if (this._level.checkTouchSpawnTriggers) {
                 this._level.checkTouchSpawnTriggers(playerX, this._state.y);
@@ -1574,6 +1607,14 @@ class LevelEditor {
                 }
             }
             this._level.stepRotateTriggers(subStepDelta / 60);
+            this._level.checkScaleTriggers?.(playerX);
+            if (this._level.checkTouchScaleTriggers) {
+                this._level.checkTouchScaleTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchScaleTriggers(playerX, this._state2.y);
+                }
+            }
+            this._level.stepScaleTriggers?.(subStepDelta / 60);
             this._level.checkStopTriggers?.(playerX);
             if (this._level.checkTouchStopTriggers) {
                 this._level.checkTouchStopTriggers(playerX, this._state.y);
@@ -1717,11 +1758,48 @@ class LevelEditor {
                 }
             }
             this._level.checkTimeWarpTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
+            this._level.checkBgEffectTriggers?.(playerX);
+            this._level.checkGhostTrailTriggers?.(playerX);
+            this._level.checkRandomTriggers?.(playerX, this._colorManager);
+            this._level.checkOffsetTriggers?.(playerX);
+            this._level.checkEndTriggers?.(playerX);
+            if (this._level.checkTouchRandomTriggers) {
+                this._level.checkTouchRandomTriggers(playerX, this._state.y, this._colorManager);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchRandomTriggers(playerX, this._state2.y, this._colorManager);
+                }
+            }
+            if (this._level.checkTouchOffsetTriggers) {
+                this._level.checkTouchOffsetTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchOffsetTriggers(playerX, this._state2.y);
+                }
+            }
+            if (this._level.checkTouchEndTriggers) {
+                this._level.checkTouchEndTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchEndTriggers(playerX, this._state2.y);
+                }
+            }
             this._colorManager.step(subStepDelta / 60);
             if (!this._state.isDead) {
                 this._level.elapsedTime = (Number(this._level.elapsedTime) || 0) + subStepDelta / 60;
             }
+            this._level.stepOffsetTriggers?.(subStepDelta / 60);
             this._level._updateCounterLabels?.();
+            if (this._level.checkTouchBgEffectTriggers) {
+                this._level.checkTouchBgEffectTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchBgEffectTriggers(playerX, this._state2.y);
+                }
+            }
+            if (this._level.checkTouchGhostTrailTriggers) {
+                this._level.checkTouchGhostTrailTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchGhostTrailTriggers(playerX, this._state2.y);
+                }
+            }
+            this._updateGhostTrail?.();
             this._level.applyShakeToOffsets?.(this.time.now);
         }
     } finally {
@@ -1734,14 +1812,26 @@ class LevelEditor {
         this._stopEditorPlaytest(true);
         return;
     }
+    if (this._level.endLevelRequested) {
+        this._stopEditorPlaytest();
+        return;
+    }
 
     this._state.lastY = initialY;
     if (this._isDual) this._state2.lastY = initialY2;
     this._state.ignorePortals = false;
     this._state2.ignorePortals = false;
 
+    if (this._level.pendingBgId) {
+        const _pendingBgId = this._level.pendingBgId;
+        this._level.pendingBgId = null;
+        this._applyBackgroundTriggerId(_pendingBgId);
+    }
+
     this._cameraX = this._playerWorldX - centerX;
     this._updateEditorPlaytestCameraY(quantizedDelta);
+    this._cameraX += this._level.cameraOffsetX || 0;
+    this._cameraY += this._level.cameraOffsetY || 0;
     this._cameraXRef._v = this._cameraX;
 
     this._level.additiveContainer.x = -this._cameraX;
