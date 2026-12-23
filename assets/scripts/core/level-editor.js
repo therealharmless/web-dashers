@@ -10512,14 +10512,36 @@ class LevelEditor {
         ];
       case 3020:
         return [
-          num("Area Group", 57),
-          num("Offset Y", 220, { decimal: true, signed: true }),
-          num("Duration", 10, { decimal: true })
+          num("Enter Channel", 344),
+          num("Effect ID", 225),
+          num("Mode 0B/1Enter/2Exit", 217),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Opacity", 35, { decimal: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Easing", 242),
+          num("Ease Rate", 243, { decimal: true })
         ];
       case 3021:
         return [
-          num("Area Group", 57),
-          num("Duration", 10, { decimal: true })
+          num("Enter Channel", 344),
+          num("Effect ID", 225),
+          num("Mode 0B/1Enter/2Exit", 217),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Color Channel", 260),
+          num("Tint", 265, { decimal: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Easing", 242),
+          num("Ease Rate", 243, { decimal: true }),
+          bool("Main Only", 65),
+          bool("Detail Only", 66)
+        ];
+      case 3023:
+        return [
+          num("Enter Channel", 344),
+          num("Mode 0B/1Enter/2Exit", 217),
+          num("Effect ID", 225)
         ];
       case 3029:
         return [num("Background ID", 533)];
@@ -10548,7 +10570,7 @@ class LevelEditor {
       1914: "Static Camera", 1916: "Offset Trigger", 1931: "End Trigger", 1935: "Time Warp Trigger",
       2015: "Camera Rotate", 2016: "Camera Guide", 2062: "Edge Trigger", 2067: "Scale Trigger",
       2069: "Force Block 01", 2900: "Game Rotate", 2999: "Setup MG", 3006: "Area Move",
-      3010: "Area Tint", 3020: "Enter Fade", 3021: "Enter Tint", 3600: "End Trigger",
+      3010: "Area Tint", 3020: "Enter Fade", 3021: "Enter Tint", 3023: "Enter Stop", 3600: "End Trigger",
       3645: "Force Block 02", 3662: "Link Visible"
     };
     return names[id] || `Trigger ${id}`;

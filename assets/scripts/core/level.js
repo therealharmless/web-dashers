@@ -878,6 +878,10 @@ window.LevelObject = class LevelObject {
     this._touchEnterEffectTriggerActivated = new Set();
     this._activeEnterEffect = 0;
     this._activeExitEffect = 0;
+    this._customEnterTriggers = [];
+    this._customEnterTriggerIdx = 0;
+    this._touchCustomEnterTriggerActivated = new Set();
+    this._customEnterEffects = [Array.from({ length: 101 }, () => []), Array.from({ length: 101 }, () => [])];
     this._moveTriggers = [];
     this._moveTriggerIdx = 0;
     this._activeMoveTweens = [];
@@ -3223,6 +3227,42 @@ window.LevelObject = class LevelObject {
       });
     }
 
+    if (levelObj.id === 3020 || levelObj.id === 3021 || levelObj.id === 3023) {
+      const _raw = levelObj._raw || {};
+      const rawStr = (key, fallback = "0") => String(_raw[key] ?? _raw[String(key)] ?? fallback);
+      const rawNum = (key, fallback = 0) => {
+        const n = parseFloat(_raw[key] ?? _raw[String(key)]);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const rawInt = (key, fallback = 0) => {
+        const n = parseInt(_raw[key] ?? _raw[String(key)], 10);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      this._customEnterTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: rawStr(11) === "1",
+        kind: Number(levelObj.id),
+        channel: rawInt(344, 0),
+        mode: rawInt(217, 0),
+        effectId: rawInt(225, 0),
+        length: rawNum(222, 0) * 2,
+        lengthVar: rawNum(223, 0) * 2,
+        offset: rawNum(220, 0) * 2,
+        offsetVar: rawNum(221, 0) * 2,
+        deadzone: rawNum(282, 0),
+        easeType: rawInt(242, 0),
+        easeRate: rawNum(243, 2),
+        opacity: rawNum(35, 0),
+        tintChannel: rawInt(260, 0),
+        tint: rawNum(265, 0),
+        hsvMode: rawStr(278) === "1",
+        mainOnly: rawStr(65) === "1",
+        detailOnly: rawStr(66) === "1"
+      });
+    }
+
     if (levelObj.id === 901) {
       const _raw = levelObj._raw;
       this._moveTriggers.push({
@@ -4039,6 +4079,8 @@ window.LevelObject = class LevelObject {
     }
     spr._eeDontFade = String(levelObj._raw?.[64] ?? levelObj._raw?.["64"] ?? "0") === "1";
     spr._eeDontEnter = String(levelObj._raw?.[67] ?? levelObj._raw?.["67"] ?? "0") === "1";
+    const _enterChNum = parseInt(levelObj._raw?.[343] ?? levelObj._raw?.["343"] ?? 0, 10);
+    spr._eeEnterChannel = Number.isFinite(_enterChNum) ? Math.max(0, Math.min(100, _enterChNum)) : 0;
     spr._eeEditorLayer = parseInt(levelObj.editorLayer ?? levelObj._raw?.[20] ?? levelObj._raw?.["20"] ?? 0, 10) || 0;
     spr._eeEditorLayer2 = parseInt(levelObj.editorLayer2 ?? levelObj._raw?.[61] ?? levelObj._raw?.["61"] ?? 0, 10) || 0;
     if (!this.objectSprites[linkedObjectId]) this.objectSprites[linkedObjectId] = [];
@@ -4110,6 +4152,7 @@ window.LevelObject = class LevelObject {
           ch = col1;
         }
         spr._eeColorChannel = ch;
+        spr._eeEnterColorKind = (hasDetailChannel && Number(ch) === Number(col2) && Number(col2) !== Number(col1)) ? 2 : 1;
         if (sprHsv) spr._eeHsv = sprHsv;
         if (!this._colorChannelSprites[ch]) this._colorChannelSprites[ch] = [];
         this._colorChannelSprites[ch].push(spr);
@@ -5083,6 +5126,7 @@ window.LevelObject = class LevelObject {
     this._timeWarpTriggers.sort((a, b) => a.x - b.x);
     this._colorTriggers.sort((a, b) => a.x - b.x);
     this._enterEffectTriggers.sort((a, b) => a.x - b.x);
+    this._customEnterTriggers.sort((a, b) => a.x - b.x);
     this._moveTriggers.sort((a, b) => a.x - b.x);
     this._alphaTriggers.sort((a, b) => a.x - b.x);
     this._rotateTriggers.sort((a, b) => a.x - b.x);
@@ -5852,6 +5896,29 @@ window.LevelObject = class LevelObject {
     this._activeEnterEffect = trig.effect;
     this._activeExitEffect = trig.effect;
   }
+  _executeCustomEnterEffect(trig) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    if (!this._customEnterEffects) this._customEnterEffects = [Array.from({ length: 101 }, () => []), Array.from({ length: 101 }, () => [])];
+    const ch = Math.max(0, Math.min(100, parseInt(trig.channel ?? 0, 10) || 0));
+    const sides = trig.mode === 1 ? [1] : trig.mode === 2 ? [0] : [1, 0];
+    for (const side of sides) {
+      const list = this._customEnterEffects[side] && this._customEnterEffects[side][ch];
+      if (!list) continue;
+      if (trig.kind === 3023) {
+        if (!trig.effectId) list.length = 0;
+        else {
+          const at = list.findIndex(e => e.effectId === trig.effectId);
+          if (at >= 0) list.splice(at, 1);
+        }
+      } else {
+        if (trig.effectId > 0) {
+          const at = list.findIndex(e => e.effectId === trig.effectId);
+          if (at >= 0) list.splice(at, 1);
+        }
+        list.push(trig);
+      }
+    }
+  }
   checkEnterEffectTriggers(_0x5d0838) {
     while (this._enterEffectTriggerIdx < this._enterEffectTriggers.length) {
       let _0x937c72 = this._enterEffectTriggers[this._enterEffectTriggerIdx];
@@ -5862,6 +5929,13 @@ window.LevelObject = class LevelObject {
         this._executeEnterEffectTrigger(_0x937c72);
       }
       this._enterEffectTriggerIdx++;
+    }
+    const customList = this._customEnterTriggers || [];
+    while ((this._customEnterTriggerIdx || 0) < customList.length) {
+      const trig = customList[this._customEnterTriggerIdx];
+      if (!(trig.x <= _0x5d0838)) break;
+      this._customEnterTriggerIdx++;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._executeCustomEnterEffect(trig);
     }
   }
   checkTouchEnterEffectTriggers(playerX, playerY) {
@@ -5876,6 +5950,18 @@ window.LevelObject = class LevelObject {
       if (this._isTouchTriggerHit(px, py, trig, halfHitbox)) {
         this._touchEnterEffectTriggerActivated.add(uid);
         this._executeEnterEffectTrigger(trig);
+      }
+    }
+    const customList = this._customEnterTriggers || [];
+    if (!customList.length) return;
+    this._touchCustomEnterTriggerActivated ||= new Set();
+    for (const trig of this._nearTrigs(customList, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},customEnter`;
+      if (this._touchCustomEnterTriggerActivated.has(uid)) continue;
+      if (this._isTouchTriggerHit(px, py, trig, halfHitbox)) {
+        this._touchCustomEnterTriggerActivated.add(uid);
+        this._executeCustomEnterEffect(trig);
       }
     }
   }
@@ -7212,6 +7298,7 @@ window.LevelObject = class LevelObject {
       this._activeEnterEffect = trig.effect;
       this._activeExitEffect = trig.effect;
     }
+    for (const trig of spawnMatches(this._customEnterTriggers)) this._executeCustomEnterEffect(trig);
     for (const trig of spawnMatches(this._moveTriggers)) this._startMoveTriggerTween(trig);
     for (const trig of spawnMatches(this._alphaTriggers)) this._startAlphaTriggerTween(trig);
     for (const trig of spawnMatches(this._rotateTriggers)) this._startRotateTriggerTween(trig);
@@ -9239,6 +9326,9 @@ window.LevelObject = class LevelObject {
     this._touchEnterEffectTriggerActivated = new Set();
     this._activeEnterEffect = 0;
     this._activeExitEffect = 0;
+    this._customEnterTriggerIdx = 0;
+    this._touchCustomEnterTriggerActivated = new Set();
+    this._customEnterEffects = [Array.from({ length: 101 }, () => []), Array.from({ length: 101 }, () => [])];
     for (let _0x17a21d = 0; _0x17a21d < this._sections.length; _0x17a21d++) {
       if (!this._flatDepth) this._setSectionVisible(_0x17a21d, true);
       const _0x14a035 = this._sections[_0x17a21d];
@@ -9256,6 +9346,7 @@ window.LevelObject = class LevelObject {
             visMinSection._eeEffectOffsetY = 0;
             visMinSection._eeEffectScale = 1;
             visMinSection.setAlpha(this._getGroupOpacityForSprite(visMinSection));
+            if (visMinSection._eeEnterTinted) this._restoreEnterTint(visMinSection);
             continue;
           }
           visMinSection.x = visMinSection._eeWorldX + (visMinSection._eeVisOffX || 0);
@@ -9263,7 +9354,9 @@ window.LevelObject = class LevelObject {
           if (!visMinSection._eeAudioScale) {
             this._setEffectScale(visMinSection, 1);
           }
+          visMinSection._eeCustomAlphaPending = false;
           visMinSection.setAlpha(this._getGroupOpacityForSprite(visMinSection));
+          if (visMinSection._eeEnterTinted) this._restoreEnterTint(visMinSection);
         }
       }
     }
@@ -9358,6 +9451,36 @@ window.LevelObject = class LevelObject {
     }
   }
 
+  _applyEnterTint(spr, info, colorManager) {
+    if (!spr || spr._cantColor || (spr._isBlack && !spr._canColor)) return;
+    if (info.mainOnly && spr._eeEnterColorKind !== 1) return;
+    if (info.detailOnly && spr._eeEnterColorKind !== 2) return;
+    if (!colorManager || typeof colorManager.getColor !== "function") return;
+    const chColor = colorManager.getColor(info.channel);
+    if (!chColor) return;
+    const curHex = ((spr.tintTopLeft ?? 0xffffff) >>> 0) & 0xffffff;
+    if (!spr._eeEnterTinted) {
+      spr._eeEnterTinted = true;
+      spr._eeEnterBaseTint = curHex;
+    }
+    const baseHex = spr._eeEnterBaseTint ?? curHex;
+    const br = (baseHex >> 16) & 255, bg = (baseHex >> 8) & 255, bb = baseHex & 255;
+    const share = Math.max(0, Math.min(1, info.share));
+    const r = Math.round(br + (chColor.r - br) * share);
+    const g = Math.round(bg + (chColor.g - bg) * share);
+    const b = Math.round(bb + (chColor.b - bb) * share);
+    const outHex = (((r & 255) << 16) | ((g & 255) << 8) | (b & 255)) >>> 0;
+    spr._eeEnterLastTint = outHex;
+    if (typeof spr.setTint === "function" && curHex !== outHex) spr.setTint(outHex);
+  }
+  _restoreEnterTint(spr) {
+    if (!spr || !spr._eeEnterTinted) return;
+    const baseHex = spr._eeEnterBaseTint;
+    spr._eeEnterTinted = false;
+    spr._eeEnterLastTint = undefined;
+    spr._eeEnterBaseTint = undefined;
+    if (baseHex !== undefined && typeof spr.setTint === "function") spr.setTint(baseHex);
+  }
   applyEnterEffects(_0x2f36ed) {
     this._updateInvisibleBlockOpacity();
     const _0x221c93 = 400;
@@ -9368,6 +9491,8 @@ window.LevelObject = class LevelObject {
     const _0x49c6d8 = _0x2f36ed + screenWidth / 2;
     const calmMin = _0x29a51b + _0xa24372;
     const calmMax = _0x548004 - _0xa24372;
+    const _enterCustom = this._customEnterEffects || null;
+    const _enterColorManager = this._colorManager || this._scene?._colorManager || null;
     const _0x2d8f53 = Math.max(0, Math.floor((_0x29a51b - _0xa24372) / _0x221c93));
     const _0x2b19db = Math.min(this._sections.length - 1, Math.floor((_0x548004 + _0xa24372) / _0x221c93));
     for (let _0x1bd44f = _0x2d8f53; _0x1bd44f <= _0x2b19db; _0x1bd44f++) {
@@ -9380,8 +9505,15 @@ window.LevelObject = class LevelObject {
       for (let _0x54aba7 = 0; _0x54aba7 < _0x2cff29.length; _0x54aba7++) {
         const effectSprite = _0x2cff29[_0x54aba7];
         if (effectSprite._coinPickupAnimating) continue;
-        if (!effectSprite._eeActive && effectSprite._eeWorldX >= calmMin && effectSprite._eeWorldX <= calmMax) continue;
-        if (_0x8f9d56) {
+        const _csWorldX = effectSprite._eeWorldX;
+        const _enterSide = _csWorldX > _0x49c6d8 ? 1 : 0;
+        const _enterChRaw = effectSprite._eeEnterChannel ?? 0;
+        const _enterCh = _enterChRaw >= 0 && _enterChRaw <= 100 ? _enterChRaw : 0;
+        const _enterList = _enterCustom ? _enterCustom[_enterSide][_enterCh] : null;
+        const _hasCustomEnter = !!(_enterList && _enterList.length);
+        const _ignoreCustomEnter = !!effectSprite._eeDontEnter;
+        if (!effectSprite._eeActive && !effectSprite._eeEnterTinted && !_hasCustomEnter && effectSprite._eeWorldX >= calmMin && effectSprite._eeWorldX <= calmMax) continue;
+        if (_0x8f9d56 && !_hasCustomEnter) {
           if (effectSprite._eeActive) {
             effectSprite._eeActive = false;
             if (effectSprite._beastManaged) {
@@ -9397,14 +9529,70 @@ window.LevelObject = class LevelObject {
             }
             effectSprite.setAlpha(this._getGroupOpacityForSprite(effectSprite));
           }
+          if (effectSprite._eeEnterTinted) this._restoreEnterTint(effectSprite);
+          if (effectSprite._eeCustomAlphaPending) {
+            effectSprite._eeCustomAlphaPending = false;
+            effectSprite.setAlpha(this._getGroupOpacityForSprite(effectSprite));
+          }
           continue;
         }
         const _0xeded99 = effectSprite._eeWorldX;
         const _0x1b2883 = _0xeded99 > _0x49c6d8;
         let _0x289aa2;
         _0x289aa2 = _0x1b2883 ? Math.max(0, Math.min(1, (_0x548004 - _0xeded99) / _0xa24372)) : Math.max(0, Math.min(1, (_0xeded99 - _0x29a51b) / _0xa24372));
-        const _eeFadeK = effectSprite._eeDontFade ? 1 : _0x289aa2;
-        const _eeEnterK = effectSprite._eeDontEnter ? 1 : _0x289aa2;
+        const _eeFadeK = (_hasCustomEnter || effectSprite._eeDontFade) ? 1 : _0x289aa2;
+        const _eeEnterK = (_hasCustomEnter || effectSprite._eeDontEnter) ? 1 : _0x289aa2;
+        if (_hasCustomEnter) {
+          let _customOpacity = 1;
+          let _customTint = null;
+          if (!_ignoreCustomEnter) {
+            const _edgeX = _enterSide === 1 ? _0x548004 : _0x29a51b;
+            const _tDir = _enterSide === 1 ? -1 : 1;
+            for (let _ei = 0; _ei < _enterList.length; _ei++) {
+              const _eff = _enterList[_ei];
+              if (!_eff || !(_eff.length > 0)) continue;
+              let _t = _tDir * (_0xeded99 - (_edgeX + (_eff.offset || 0))) / _eff.length;
+              const _dead = _eff.deadzone || 0;
+              if (_dead !== 0 && _dead !== 1) _t = (_t - _dead) / (1 - _dead);
+              if (!(_t < 1)) continue;
+              if (_t < 0) _t = 0;
+              if (_eff.kind === 3020) {
+                if (!effectSprite._eeDontFade) {
+                  const _easeRate = _eff.easeRate > 0 ? _eff.easeRate : 2;
+                  const _et = Easing.sample(_eff.easeType || 0, _easeRate, _t);
+                  const _edgeOp = Math.max(0, Math.min(1, Number.isFinite(_eff.opacity) ? _eff.opacity : 0));
+                  _customOpacity *= _edgeOp + (1 - _edgeOp) * _et;
+                }
+              } else if (_eff.kind === 3021 && !_eff.hsvMode) {
+                const _share = Math.max(0, Math.min(1, (_eff.tint || 0) * (1 - _t)));
+                if (_share > 0 && _eff.tintChannel > 0) _customTint = { channel: _eff.tintChannel, share: _share, mainOnly: !!_eff.mainOnly, detailOnly: !!_eff.detailOnly };
+              }
+            }
+          }
+          if (effectSprite._eeActive) {
+            effectSprite._eeActive = false;
+            if (effectSprite._beastManaged) {
+              effectSprite._eeEffectOffsetX = 0;
+              effectSprite._eeEffectOffsetY = 0;
+              effectSprite._eeEffectScale = 1;
+            } else {
+              effectSprite.y = effectSprite._eeBaseY + (effectSprite._eeVisOffY || 0);
+              effectSprite.x = effectSprite._eeWorldX + (effectSprite._eeVisOffX || 0);
+              if (!effectSprite._eeAudioScale) this._setEffectScale(effectSprite, 1);
+            }
+          }
+          const _enterGroupAlpha = this._getGroupOpacityForSprite(effectSprite);
+          const _finalCustomAlpha = _customOpacity === 0 ? 0 : _customOpacity * _enterGroupAlpha;
+          effectSprite._eeCustomAlphaPending = _customOpacity !== 1;
+          if (effectSprite.alpha !== _finalCustomAlpha) effectSprite.alpha = _finalCustomAlpha;
+          if (_customTint) this._applyEnterTint(effectSprite, _customTint, _enterColorManager);
+          else if (effectSprite._eeEnterTinted) this._restoreEnterTint(effectSprite);
+          continue;
+        }
+        if (effectSprite._eeCustomAlphaPending) {
+          effectSprite._eeCustomAlphaPending = false;
+          effectSprite.setAlpha(this._getGroupOpacityForSprite(effectSprite));
+        }
         if (_eeFadeK >= 1 && _eeEnterK >= 1) {
           if (effectSprite._eeActive) {
             effectSprite._eeActive = false;
@@ -9421,7 +9609,17 @@ window.LevelObject = class LevelObject {
             }
             effectSprite.setAlpha(this._getGroupOpacityForSprite(effectSprite));
           }
+          if (effectSprite._eeEnterTinted) this._restoreEnterTint(effectSprite);
+          if (effectSprite._eeCustomAlphaPending) {
+            effectSprite._eeCustomAlphaPending = false;
+            effectSprite.setAlpha(this._getGroupOpacityForSprite(effectSprite));
+          }
           continue;
+        }
+        if (effectSprite._eeEnterTinted) this._restoreEnterTint(effectSprite);
+        if (effectSprite._eeCustomAlphaPending) {
+          effectSprite._eeCustomAlphaPending = false;
+          effectSprite.setAlpha(this._getGroupOpacityForSprite(effectSprite));
         }
         effectSprite._eeActive = true;
         const _0x453353 = _0x1b2883 ? this._activeEnterEffect : this._activeExitEffect;
