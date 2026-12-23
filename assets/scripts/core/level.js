@@ -1385,13 +1385,13 @@ window.LevelObject = class LevelObject {
       if (!trig.spawnTriggered && !trig.touchTriggered) this._executeTimeWarpTrigger(trig);
     }
     if (playerY === null) return;
-    const half = 30 + (this._scene?._state?.isMini ? 18 : 30);
-    const half2 = 30 + (this._scene?._state2?.isMini ? 18 : 30);
-    for (const trig of this._nearTrigs(this._timeWarpTriggers, playerX, Math.max(half, half2))) {
+    const px = Number(playerX) || 0;
+    const halfHitbox = this._getTouchTriggerHalfHitbox();
+    for (const trig of this._nearTrigs(this._timeWarpTriggers, px, halfHitbox)) {
       if (!trig.touchTriggered || trig.spawnTriggered || this._timeWarpTouchActivated.has(trig.uid) ||
           !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) continue;
-      if ((Math.abs(trig.x - playerX) <= half && Math.abs(trig.y - playerY) <= half) ||
-          (secondaryY !== null && Math.abs(trig.x - playerX) <= half2 && Math.abs(trig.y - secondaryY) <= half2)) {
+      if (this._isTouchTriggerHit(px, playerY, trig, halfHitbox) ||
+          (secondaryY !== null && this._isTouchTriggerHit(px, secondaryY, trig, halfHitbox))) {
         this._timeWarpTouchActivated.add(trig.uid);
         this._executeTimeWarpTrigger(trig);
       }
