@@ -2283,12 +2283,16 @@ class GameScene extends UIScene {
         return { x: tx + (bx - tx) * v, y: ty + (by - ty) * v };
       };
       const color = (u, v) => lerpHex(lerpHex(tl, tr, u), lerpHex(bl, br, u), v);
+      // Phaser fills a triangle with the first three gradient colors at its three
+      // points, so every small triangle blends its corner colors for a smooth grid.
       for (let j = 0; j < N; j++) {
         for (let i = 0; i < N; i++) {
           const u0 = i / N, u1 = (i + 1) / N, v0 = j / N, v1 = (j + 1) / N;
           const p00 = point(u0, v0), p10 = point(u1, v0), p01 = point(u0, v1), p11 = point(u1, v1);
-          gfx.fillStyle(color((u0 + u1) * 0.5, (v0 + v1) * 0.5), 1);
+          const c00 = color(u0, v0), c10 = color(u1, v0), c01 = color(u0, v1), c11 = color(u1, v1);
+          gfx.fillGradientStyle(c00, c10, c11, 1);
           gfx.fillTriangle(p00.x, p00.y, p10.x, p10.y, p11.x, p11.y);
+          gfx.fillGradientStyle(c00, c11, c01, 1);
           gfx.fillTriangle(p00.x, p00.y, p11.x, p11.y, p01.x, p01.y);
         }
       }
