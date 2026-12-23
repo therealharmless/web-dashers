@@ -1010,6 +1010,18 @@ class LevelEditor {
   }
 
 
+  _applyEditorPlaytestCameraView() {
+    if (!this._level) return;
+    const _editorCameraY = this._cameraY;
+    this._cameraY = -_editorCameraY;
+    try {
+      this._applyCameraViewTransform?.();
+    } finally {
+      this._cameraY = _editorCameraY;
+    }
+  }
+
+
   _getLatestEditorStartPosition() {
     const positions = [];
 
@@ -1275,6 +1287,7 @@ class LevelEditor {
     this._resetEditorPlaytestSectionCulling();
     this._editorPlaytestPauseView = null;
     this._audio.resumeMusic();
+    this._applyEditorPlaytestCameraView();
     this._syncEditorPlaytestPlayerVisual(0);
     this._refreshEditorPlaytestControls();
   }
@@ -1886,15 +1899,7 @@ class LevelEditor {
         }
     }
     this._cameraXRef._v = this._cameraX;
-    {
-        const _editorCameraY = this._cameraY;
-        this._cameraY = -_editorCameraY;
-        try {
-            this._applyCameraViewTransform?.();
-        } finally {
-            this._cameraY = _editorCameraY;
-        }
-    }
+    this._applyEditorPlaytestCameraView();
 
     this._level.stepGroundAnimation(deltaTime / 1000);
     this._level.applyColorChannels(this._colorManager);
@@ -1927,6 +1932,11 @@ class LevelEditor {
 
   _adjustZoom(delta, anchorX = screenWidth / 2, anchorY = screenHeight / 2) {
     if (this._editorPlaytestActive && !this._editorPlaytestPaused) return;
+    if (this._editorPlaytestActive) {
+        const camZoom = Number(this._camZoom) || 1;
+        const camRot = Number(this._camRot) || 0;
+        if (Math.abs(camZoom - 1) > 1e-4 || Math.abs(camRot) > 1e-5) return;
+    }
 
     const oldZoom = this._editorZoom;
     let newZoom = oldZoom + delta;
@@ -11808,6 +11818,7 @@ LevelEditor.methodNames = [
   "_hideEditorPlaytestGlowLayers",
   "_hideEditorPlaytestPlayer",
   "_syncEditorPlaytestPlayerVisual",
+  "_applyEditorPlaytestCameraView",
   "_getLatestEditorStartPosition",
   "_applyEditorPlaytestStartPosition",
   "_applyEditorPlaytestStartMode",
