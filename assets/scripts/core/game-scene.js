@@ -3240,40 +3240,40 @@ class GameScene extends UIScene {
       this._camEdgeIdx++;
       if (!trig.spawnTriggered && !trig.touchTriggered) this._executeCameraEdge(trig);
     }
-    const halfHitbox = 30 + (this._state?.isMini ? 18 : (typeof playerSize === "number" ? playerSize : 20));
-    for (const trig of zoomList) {
+    const halfHitbox = level._getTouchTriggerHalfHitbox();
+    for (const trig of level._nearTrigs(zoomList, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y}`;
       if (this._camZoomTouch.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+      if (level._isTouchTriggerHit(px, py, trig, halfHitbox)) {
         this._camZoomTouch.add(uid);
         this._startCamZoom(trig);
       }
     }
-    for (const trig of rotList) {
+    for (const trig of level._nearTrigs(rotList, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y}`;
       if (this._camRotTouch.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+      if (level._isTouchTriggerHit(px, py, trig, halfHitbox)) {
         this._camRotTouch.add(uid);
         this._startCamRotate(trig);
       }
     }
-    for (const trig of staticList) {
+    for (const trig of level._nearTrigs(staticList, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y}`;
       if (this._camStaticTouch.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+      if (level._isTouchTriggerHit(px, py, trig, halfHitbox)) {
         this._camStaticTouch.add(uid);
         if (trig.exitStatic) this._startCamStaticExit(trig);
         else this._startCamStatic(trig);
       }
     }
-    for (const trig of edgeList) {
+    for (const trig of level._nearTrigs(edgeList, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y}`;
       if (this._camEdgeTouch.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+      if (level._isTouchTriggerHit(px, py, trig, halfHitbox)) {
         this._camEdgeTouch.add(uid);
         this._executeCameraEdge(trig);
       }
