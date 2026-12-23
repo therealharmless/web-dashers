@@ -726,6 +726,13 @@ class LevelEditor {
     this._level.resetItemCompareTriggers?.();
     this._level.resetTimeWarpTriggers();
     this._resetCameraTriggerState?.();
+    this._resetGameplayRotationState?.();
+    if (this._state) {
+        this._state._sideways = null;
+        this._state._sidewayVelX = 0;
+        this._state._sidewaysGrounded = false;
+        this._state._sidewaysHop = false;
+    }
     this._level.resetShaderTriggers?.();
     this._level.resetGradientTriggers?.();
     this._level.checkToggleTriggers?.(0);
@@ -1468,9 +1475,14 @@ class LevelEditor {
             const _bothBallsBefore = this._isDual && this._state.isBall && this._state2.isBall;
             const primaryGravityBefore = !!this._state.gravityFlipped;
             const primarySharedBefore = this._getDualSharedSignature?.(this._state);
-            this._player.updateJump(verticalDelta);
-            this._state.y += this._state.yVelocity * verticalDelta;
-            this._player.checkCollisions(this._playerWorldX - centerX);
+            const primarySideways = !!this._state._sideways;
+            if (primarySideways) {
+                this._player.updateSpiderSideways(horizontalDelta, verticalDelta, centerX);
+            } else {
+                this._player.updateJump(verticalDelta);
+                this._state.y += this._state.yVelocity * verticalDelta;
+                this._player.checkCollisions(this._playerWorldX - centerX);
+            }
             const primaryGravityChanged = this._isDual && !!this._state.gravityFlipped !== primaryGravityBefore;
             let primaryGravitySynced = false;
             if (this._isDual && primarySharedBefore !== undefined && this._getDualSharedSignature?.(this._state) !== primarySharedBefore) {
@@ -1484,7 +1496,7 @@ class LevelEditor {
                 this._player2.killPlayer();
             }
 
-            this._playerWorldX += horizontalDelta;
+            if (!primarySideways) this._playerWorldX += horizontalDelta;
 
             if (this._isDual && !this._state2.isDead) {
                 this._copyDualInputFlags?.(dualInputState, this._state2);
@@ -1501,7 +1513,7 @@ class LevelEditor {
                 if (!this._state2.queuedHold) this._state.queuedHold = false;
                 if (this._state2._orbActivationConsumedForPress) this._state._orbActivationConsumedForPress = true;
                 this._state2.y += this._state2.yVelocity * verticalDelta;
-                this._player2.checkCollisions(this._playerWorldX - centerX - horizontalDelta);
+                this._player2.checkCollisions(primarySideways ? (this._playerWorldX - centerX) : (this._playerWorldX - centerX - horizontalDelta));
                 if (this._isDual && !this._state2.isDead && secondarySharedBefore !== undefined && this._getDualSharedSignature?.(this._state2) !== secondarySharedBefore) {
                     this._syncDualGlobalsFromSecondary?.({
                         skipBallInputGravity: secondaryBallInputGravity,
@@ -1584,6 +1596,11 @@ class LevelEditor {
             }
 
             this._level.checkMoveTriggers(playerX);
+            this._checkGameplayRotateTriggers?.(playerX);
+            this._checkTouchGameplayRotateTriggers?.(playerX, this._state.y);
+            if (this._isDual && !this._state2.isDead) {
+                this._checkTouchGameplayRotateTriggers?.(playerX, this._state2.y);
+            }
             this._level.checkShaderTriggers?.(playerX, this._state.y);
             if (this._isDual && !this._state2.isDead) {
                 this._level.checkShaderTriggers?.(playerX, this._state2.y);
