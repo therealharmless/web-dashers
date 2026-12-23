@@ -4149,7 +4149,7 @@ class GameScene extends UIScene {
           this._state2.queuedHold = false;
         }
         this._level.checkBgTriggers?.(playerX);
-        this._level.checkGradientTriggers?.(playerX);
+        this._level.checkGradientTriggers?.(playerX, this._state.y);
         this._level.checkSpawnTriggers(playerX);
         if (this._level.checkTouchSpawnTriggers) {
             this._level.checkTouchSpawnTriggers(playerX, this._state.y);

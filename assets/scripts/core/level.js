@@ -6649,6 +6649,7 @@ window.LevelObject = class LevelObject {
   resetGradientTriggers() {
     this._gradientTriggerIdx = 0;
     this._activeGradients = [];
+    this._lastGradientPlayerY = undefined;
   }
   getGradientBoundaryPoint(groupId) {
     const gid = parseInt(groupId ?? 0, 10);
@@ -6665,15 +6666,16 @@ window.LevelObject = class LevelObject {
     if (!n) return null;
     return { x: cx / n, y: cy / n };
   }
-  checkGradientTriggers(playerX) {
+  checkGradientTriggers(playerX, playerY) {
     const list = this._gradientTriggers;
     if (!list || !list.length) return;
+    if (typeof playerY === "number" && Number.isFinite(playerY)) this._lastGradientPlayerY = playerY;
     if (!this._activeGradients) this._activeGradients = [];
     while (this._gradientTriggerIdx < list.length) {
       const trig = list[this._gradientTriggerIdx];
       if (trig.touchTriggered) {
         if (trig.x > playerX) break;
-        const dy = Math.abs((this._lastGradientPlayerY ?? trig.y) - trig.y);
+        const dy = typeof this._lastGradientPlayerY === "number" ? Math.abs(this._lastGradientPlayerY - trig.y) : Infinity;
         if (dy <= 80) {
           this._gradientTriggerIdx++;
           this._startGradientTrigger(trig);
