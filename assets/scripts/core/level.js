@@ -887,6 +887,8 @@ window.LevelObject = class LevelObject {
     this._touchAreaTriggerActivated = new Set();
     this._activeAreaEffects = [];
     this._areaTintedSprites = new Set();
+    this._areaVisualSprites = new Set();
+    this._pendingAreaVisuals = null;
     this._moveTriggers = [];
     this._moveTriggerIdx = 0;
     this._activeMoveTweens = [];
@@ -3276,7 +3278,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 3010 || levelObj.id === 3024) {
+    if (Number(levelObj.id) === 3006 || Number(levelObj.id) === 3007 || Number(levelObj.id) === 3008 || Number(levelObj.id) === 3009 || Number(levelObj.id) === 3010 || Number(levelObj.id) === 3024) {
       const _raw = levelObj._raw || {};
       const rawStr = (key, fallback = "0") => String(_raw[key] ?? _raw[String(key)] ?? fallback);
       const rawNum = (key, fallback = 0) => {
@@ -3287,6 +3289,7 @@ window.LevelObject = class LevelObject {
         const n = parseInt(_raw[key] ?? _raw[String(key)], 10);
         return Number.isFinite(n) ? n : fallback;
       };
+      const clamp01 = (n) => Math.max(0, Math.min(1, n));
       const _isStopArea = Number(levelObj.id) === 3024;
       this._areaTriggers.push({
         ...triggerBase,
@@ -3298,15 +3301,30 @@ window.LevelObject = class LevelObject {
         centerGroup: _isStopArea ? 0 : rawInt(71, 0),
         centerSpecial: _isStopArea ? 0 : rawInt(538, 0),
         effectId: _isStopArea ? rawInt(51, 0) : rawInt(225, 0),
+        priority: _isStopArea ? 0 : rawInt(341, 0),
         length: rawNum(222, 0) * 2,
         offset: rawNum(220, 0) * 2,
         offsetY: rawNum(252, 0) * 2,
         modFront: rawNum(263, 1),
         modBack: rawNum(264, 1),
+        dirType: rawInt(262, 0),
+        twoDir: rawStr(283) === "1",
         deadzone: rawNum(282, 0),
         easeType: rawInt(242, 0),
         easeRate: rawNum(243, 2),
         inbound: rawStr(276) === "1",
+        moveDistance: rawNum(218, 0) * 2,
+        moveAngle: rawNum(231, 0),
+        xyMode: rawStr(241) === "1",
+        moveX: rawNum(237, 0) * 2,
+        moveY: rawNum(239, 0) * 2,
+        relative: rawStr(287) === "1",
+        rFade: rawNum(288, 0) * 2,
+        rotation: rawNum(270, 0),
+        scaleX: rawNum(233, 1),
+        scaleY: rawNum(235, 1),
+        fromOpacity: clamp01(rawNum(286, 1)),
+        toOpacity: clamp01(rawNum(275, 1)),
         tintChannel: rawInt(260, 0),
         tint: rawNum(265, 0),
         hsvMode: rawStr(278) === "1",
@@ -5964,7 +5982,7 @@ window.LevelObject = class LevelObject {
     }
     if (trig.effectId > 0) {
       for (let i = list.length - 1; i >= 0; i--) {
-        if (list[i] && list[i].effectId === trig.effectId) list.splice(i, 1);
+        if (list[i] && list[i].effectId === trig.effectId && (list[i].kind === trig.kind || list[i].kind == null)) list.splice(i, 1);
       }
     }
     list.push(trig);
@@ -9415,6 +9433,9 @@ window.LevelObject = class LevelObject {
     this._visibleColorStamp = stamp;
   }
   resetEnterEffectTriggers() {
+    this._restoreAreaVisuals(true);
+    this._pendingAreaVisuals = null;
+    this._areaVisualSprites = new Set();
     this._enterEffectTriggerIdx = 0;
     this._touchEnterEffectTriggerActivated = new Set();
     this._activeEnterEffect = 0;
@@ -9594,10 +9615,13 @@ window.LevelObject = class LevelObject {
   }
 
   applyAreaEffects() {
+    this._restoreAreaVisuals();
     const effects = this._activeAreaEffects;
     const prev = this._areaTintedSprites || (this._areaTintedSprites = new Set());
     const next = new Set();
-    const planned = new Map();
+    const plannedTint = new Map();
+    const plannedVis = new Map();
+    this._pendingAreaVisuals = null;
     const scene = this._scene || {};
     if (Array.isArray(effects) && effects.length) {
       const cm = this._colorManager || scene._colorManager || null;
@@ -9607,8 +9631,27 @@ window.LevelObject = class LevelObject {
       const camY = Number(scene._cameraY ?? 0) || 0;
       const sw = typeof screenWidth === "number" ? screenWidth : 1138;
       const sh = typeof screenHeight === "number" ? screenHeight : 640;
-      for (const eff of effects) {
-        if (!eff || eff.kind !== 3010 || eff.hsvMode || eff.tintChannel <= 0 || !(eff.tint > 0) || !(eff.length > 0) || eff.targetGroup <= 0) continue;
+      const sorted = effects.slice().sort((a, b) => (Number(b?.priority) || 0) - (Number(a?.priority) || 0));
+      for (const eff of sorted) {
+        if (!eff) continue;
+        const kind = Number(eff.kind) || 0;
+        if (kind !== 3010 && kind !== 3006 && kind !== 3007 && kind !== 3008 && kind !== 3009) continue;
+        if (!(eff.length > 0) || !(eff.targetGroup > 0)) continue;
+        if (kind === 3010 && (eff.hsvMode || eff.tintChannel <= 0 || !(eff.tint > 0))) continue;
+        const scaleX = Number.isFinite(eff.scaleX) ? eff.scaleX : 1;
+        const scaleY = Number.isFinite(eff.scaleY) ? eff.scaleY : 1;
+        if (kind === 3008 && ((scaleX === 1 && scaleY === 1) || (scaleX === 0 && scaleY === 0))) continue;
+        if (kind === 3007 && !(eff.rotation)) continue;
+        if (kind === 3009) {
+          const from = Math.max(0, Math.min(1, Number.isFinite(eff.fromOpacity) ? eff.fromOpacity : 1));
+          const to = Math.max(0, Math.min(1, Number.isFinite(eff.toOpacity) ? eff.toOpacity : 1));
+          if (from === 1 && to === 1) continue;
+        }
+        if (kind === 3006) {
+          if (eff.xyMode) {
+            if (!(eff.moveX || eff.moveY)) continue;
+          } else if (!(eff.moveDistance) && !eff.relative) continue;
+        }
         const sprites = this._getUniqueGroupSprites ? this._getUniqueGroupSprites(eff.targetGroup) : [];
         if (!sprites.length) continue;
         let cx = 0, cy = 0;
@@ -9627,12 +9670,20 @@ window.LevelObject = class LevelObject {
           else if (sp === -10) { cx = camX + sw; cy = T - (halfH - camY); }
           else if (sp === -11) { cx = camX + sw; cy = T - (0 - camY); }
         } else if (eff.centerGroup > 0) {
-          const cs = this._getUniqueGroupSprites ? this._getUniqueGroupSprites(eff.centerGroup) : [];
+          const cs = (this._getAllGroupSprites ? this._getAllGroupSprites(eff.centerGroup) : (this._getUniqueGroupSprites ? this._getUniqueGroupSprites(eff.centerGroup) : []));
           if (cs.length) { cx = cs[0]._eeWorldX; cy = T - cs[0]._eeBaseY; }
+          else {
+            const guide = this._cameraGuides && this._cameraGuides[eff.centerGroup];
+            if (guide) { cx = guide.x; cy = T - guide.baseY; }
+          }
         }
         cx += eff.offset || 0;
         cy += eff.offsetY || 0;
+        const modFront = eff.twoDir ? -Math.abs(Number.isFinite(eff.modFront) ? eff.modFront : 1) : (Number.isFinite(eff.modFront) ? eff.modFront : 1);
+        const modBack = Number.isFinite(eff.modBack) ? eff.modBack : 1;
         const axis = eff.dirType === 1 ? 1 : eff.dirType === 2 ? 2 : 0;
+        const from = Math.max(0, Math.min(1, Number.isFinite(eff.fromOpacity) ? eff.fromOpacity : 1));
+        const to = Math.max(0, Math.min(1, Number.isFinite(eff.toOpacity) ? eff.toOpacity : 1));
         for (const spr of sprites) {
           if (!spr || !spr.active) continue;
           const sx = spr._eeWorldX;
@@ -9640,38 +9691,191 @@ window.LevelObject = class LevelObject {
           let d;
           if (axis === 1) {
             const rd = sx - cx;
-            d = rd * (rd < 0 ? (eff.modFront ?? 1) : (eff.modBack ?? 1));
+            d = rd * (rd < 0 ? modFront : modBack);
           } else if (axis === 2) {
             const rd = sy - cy;
-            d = rd * (rd < 0 ? (eff.modFront ?? 1) : (eff.modBack ?? 1));
+            d = rd * (rd < 0 ? modFront : modBack);
           } else {
             const dx = sx - cx, dy = sy - cy;
             d = Math.sqrt(dx * dx + dy * dy);
           }
           const ratio = d / eff.length;
           let v;
-          const dz = eff.deadzone || 0;
-          if (dz === 0) v = ratio >= 1 ? 1 : ratio <= 0 ? 0 : ratio;
+          const dz = Number(eff.deadzone) || 0;
+          if (dz === 0 || dz >= 1) v = ratio >= 1 ? 1 : ratio <= 0 ? 0 : ratio;
           else {
             const tv = (ratio - dz) / (1 - dz);
             v = tv >= 1 ? 1 : tv <= 0 ? 0 : tv;
           }
           if (eff.inbound) v = 1 - v;
           if (v >= 1) continue;
+          if (kind === 3010) {
+            const eased = (typeof Easing !== "undefined" && Easing.sample)
+              ? Easing.sample(eff.easeType || 0, eff.easeRate > 0 ? eff.easeRate : 2, v) : v;
+            const share = Math.max(0, Math.min(1, (eff.tint || 0) * (1 - eased)));
+            if (share > 0) plannedTint.set(spr, { channel: eff.tintChannel, share, mainOnly: !!eff.mainOnly, detailOnly: !!eff.detailOnly });
+            continue;
+          }
+          let info = plannedVis.get(spr);
+          if (!info) {
+            info = { dx: 0, dy: 0, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, fadeStrength: -1, fadeFrom: 1, fadeTo: 1, fadeV: 0 };
+            plannedVis.set(spr, info);
+          }
+          if (kind === 3009) {
+            const strength = 1 - v;
+            if (strength > info.fadeStrength) {
+              info.fadeStrength = strength;
+              info.fadeFrom = from;
+              info.fadeTo = to;
+              info.fadeV = v;
+            }
+            continue;
+          }
           const eased = (typeof Easing !== "undefined" && Easing.sample)
             ? Easing.sample(eff.easeType || 0, eff.easeRate > 0 ? eff.easeRate : 2, v) : v;
-          const share = Math.max(0, Math.min(1, (eff.tint || 0) * (1 - eased)));
-          if (share > 0) planned.set(spr, { channel: eff.tintChannel, share, mainOnly: !!eff.mainOnly, detailOnly: !!eff.detailOnly });
+          const k = 1 - eased;
+          if (kind === 3008) {
+            info.scaleX *= 1 + (scaleX - 1) * k;
+            info.scaleY *= 1 + (scaleY - 1) * k;
+          } else if (kind === 3007) {
+            info.rotation += eff.rotation * k;
+          } else if (kind === 3006) {
+            if (eff.xyMode) {
+              info.dx += (eff.moveX || 0) * k;
+              info.dy += (eff.moveY || 0) * k;
+            } else if (eff.relative) {
+              const dxc = sx - cx, dyc = sy - cy;
+              const dist = Math.sqrt(dxc * dxc + dyc * dyc);
+              if (dist > 0) {
+                const md = eff.moveDistance || 0;
+                const rf = eff.rFade || 0;
+                let mag = md * k;
+                if (rf > 0 && dist < rf) mag *= dist / rf;
+                info.dx += (dxc / dist) * mag;
+                info.dy += (dyc / dist) * mag;
+              }
+            } else {
+              const dist = (eff.moveDistance || 0) * k;
+              if (dist !== 0) {
+                const rad = ((eff.moveAngle || 0) - 90) * Math.PI / 180;
+                info.dx += Math.cos(rad) * dist;
+                info.dy += Math.sin(rad) * dist;
+              }
+            }
+          }
         }
       }
-      for (const [spr, info] of planned) {
+      const pendingVis = new Map();
+      for (const [spr, info] of plannedVis) {
+        let opacity = 1;
+        if (info.fadeStrength >= 0) opacity = Math.max(0, Math.min(1, info.fadeFrom + (info.fadeTo - info.fadeFrom) * info.fadeV));
+        const out = {
+          dx: info.dx,
+          dy: info.dy,
+          scaleX: info.scaleX,
+          scaleY: info.scaleY,
+          rotation: info.rotation,
+          opacity
+        };
+        const changed = Math.abs(out.dx) > 1e-9 || Math.abs(out.dy) > 1e-9 || Math.abs(out.scaleX - 1) > 1e-9 || Math.abs(out.scaleY - 1) > 1e-9 || Math.abs(out.rotation) > 1e-9 || Math.abs(out.opacity - 1) > 1e-9;
+        if (changed) pendingVis.set(spr, out);
+      }
+      for (const [spr, info] of plannedTint) {
         if (this._applyAreaTint(spr, info, cm)) next.add(spr);
       }
+      this._pendingAreaVisuals = pendingVis.size ? pendingVis : null;
     }
     for (const spr of prev) {
       if (!next.has(spr) && spr && spr._eeAreaTinted) this._restoreAreaTint(spr);
     }
     this._areaTintedSprites = next;
+  }
+  _restoreAreaVisuals(force = false) {
+    const set = this._areaVisualSprites;
+    if (!set || !set.size) {
+      this._areaVisualSprites = new Set();
+      return;
+    }
+    for (const spr of [...set]) this._restoreAreaVisual(spr, force);
+    set.clear();
+  }
+  _restoreAreaVisual(spr, force = false) {
+    if (!spr) return;
+    const prev = spr._eeAreaVisPrev;
+    spr._eeAreaVisPrev = undefined;
+    spr._eeAreaVisActive = false;
+    if (this._areaVisualSprites) this._areaVisualSprites.delete(spr);
+    if (!prev || !spr.scene) return;
+    const eq = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) <= 1e-5;
+    if (force || eq(spr.x, prev.appliedX)) spr.x = prev.x;
+    if (force || eq(spr.y, prev.appliedY)) spr.y = prev.y;
+    if (force || (eq(spr.scaleX, prev.appliedScaleX) && eq(spr.scaleY, prev.appliedScaleY))) {
+      if (typeof spr.setScale === "function") spr.setScale(prev.scaleX, prev.scaleY);
+      else {
+        spr.scaleX = prev.scaleX;
+        spr.scaleY = prev.scaleY;
+      }
+    }
+    if (force || eq(spr.rotation, prev.appliedRotation)) spr.rotation = prev.rotation;
+    if (force || eq(spr.alpha, prev.appliedAlpha)) {
+      if (typeof spr.setAlpha === "function") spr.setAlpha(prev.alpha);
+      else spr.alpha = prev.alpha;
+    }
+  }
+  applyAreaVisuals() {
+    const pending = this._pendingAreaVisuals;
+    this._pendingAreaVisuals = null;
+    if (!pending || !pending.size) return;
+    const set = this._areaVisualSprites || (this._areaVisualSprites = new Set());
+    for (const [spr, info] of pending) {
+      if (!spr || !spr.scene || !spr.active) continue;
+      if (spr._eeAreaVisActive) this._restoreAreaVisual(spr);
+      const before = {
+        x: spr.x,
+        y: spr.y,
+        scaleX: spr.scaleX,
+        scaleY: spr.scaleY,
+        rotation: spr.rotation || 0,
+        alpha: spr.alpha,
+        appliedX: spr.x,
+        appliedY: spr.y,
+        appliedScaleX: spr.scaleX,
+        appliedScaleY: spr.scaleY,
+        appliedRotation: spr.rotation || 0,
+        appliedAlpha: spr.alpha
+      };
+      const dx = info.dx || 0;
+      const dy = info.dy || 0;
+      if (dx !== 0) spr.x += dx;
+      if (dy !== 0) spr.y -= dy;
+      const sx = Number.isFinite(info.scaleX) ? info.scaleX : 1;
+      const sy = Number.isFinite(info.scaleY) ? info.scaleY : 1;
+      if (sx !== 1 || sy !== 1) {
+        if (typeof spr.setScale === "function") spr.setScale(spr.scaleX * sx, spr.scaleY * sy);
+        else {
+          spr.scaleX *= sx;
+          spr.scaleY *= sy;
+        }
+      }
+      const rot = info.rotation || 0;
+      if (rot !== 0) spr.rotation = (spr.rotation || 0) + rot * Math.PI / 180;
+      const op = Number.isFinite(info.opacity) ? info.opacity : 1;
+      if (op !== 1) {
+        const nextAlpha = Math.max(0, Math.min(1, (spr.alpha ?? 1) * op));
+        if (typeof spr.setAlpha === "function") spr.setAlpha(nextAlpha);
+        else spr.alpha = nextAlpha;
+      }
+      before.appliedX = spr.x;
+      before.appliedY = spr.y;
+      before.appliedScaleX = spr.scaleX;
+      before.appliedScaleY = spr.scaleY;
+      before.appliedRotation = spr.rotation || 0;
+      before.appliedAlpha = spr.alpha;
+      spr._eeAreaVisPrev = before;
+      spr._eeAreaVisActive = true;
+      set.add(spr);
+    }
+    this._areaVisualSprites = set;
   }
   _applyAreaTint(spr, info, colorManager) {
     if (!spr || spr._cantColor || (spr._isBlack && !spr._canColor)) return false;

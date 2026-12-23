@@ -1960,6 +1960,7 @@ class LevelEditor {
     this._level.updateVisibility(this._cameraX + screenWidth / 2 - _cullViewW / 2, _cullViewW);
     this._level.applyAreaEffects?.();
     this._level.applyEnterEffects(this._cameraX);
+    this._level.applyAreaVisuals?.();
     this._level.updateObjectDebugIds();
     window.BeastAnim.update(this, deltaTime);
     this._refreshEditorPlaytestGlowVisibility();
@@ -10500,10 +10501,60 @@ class LevelEditor {
       case 3006:
         return [
           num("Target Group", 51, { group: true }),
-          num("Area Group", 57),
-          num("Offset X", 218, { decimal: true, signed: true }),
-          num("Offset Y", 219, { decimal: true, signed: true }),
-          num("Duration", 10, { decimal: true })
+          num("Center Group", 71),
+          num("Center Special", 538, { signed: true }),
+          num("Effect ID", 225),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Offset Y", 252, { decimal: true, signed: true }),
+          num("Move Dist", 218, { decimal: true, signed: true }),
+          num("Move Angle", 231, { decimal: true, signed: true }),
+          bool("XY Mode", 241),
+          num("Move X", 237, { decimal: true, signed: true }),
+          num("Move Y", 239, { decimal: true, signed: true })
+        ];
+      case 3007:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Center Group", 71),
+          num("Center Special", 538, { signed: true }),
+          num("Effect ID", 225),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Offset Y", 252, { decimal: true, signed: true }),
+          num("Rotation", 270, { decimal: true, signed: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Easing", 242),
+          num("Ease Rate", 243, { decimal: true }),
+          bool("Inbound", 276)
+        ];
+      case 3008:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Center Group", 71),
+          num("Center Special", 538, { signed: true }),
+          num("Effect ID", 225),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Offset Y", 252, { decimal: true, signed: true }),
+          num("Scale X", 233, { decimal: true }),
+          num("Scale Y", 235, { decimal: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Easing", 242),
+          num("Ease Rate", 243, { decimal: true })
+        ];
+      case 3009:
+        return [
+          num("Target Group", 51, { group: true }),
+          num("Center Group", 71),
+          num("Center Special", 538, { signed: true }),
+          num("Effect ID", 225),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Offset Y", 252, { decimal: true, signed: true }),
+          num("From Opacity", 286, { decimal: true }),
+          num("To Opacity", 275, { decimal: true }),
+          num("Deadzone", 282, { decimal: true })
         ];
       case 3010:
         return [
@@ -10623,7 +10674,7 @@ class LevelEditor {
       1914: "Static Camera", 1916: "Offset Trigger", 1931: "End Trigger", 1935: "Time Warp Trigger",
       2015: "Camera Rotate", 2016: "Camera Guide", 2062: "Edge Trigger", 2067: "Scale Trigger",
       2069: "Force Block 01", 2900: "Game Rotate", 2999: "Setup MG", 3006: "Area Move",
-      3010: "Area Tint", 3017: "Enter Move", 3018: "Enter Rotate", 3019: "Enter Scale", 3020: "Enter Fade", 3021: "Enter Tint", 3023: "Enter Stop", 3024: "Area Stop", 3600: "End Trigger",
+      3007: "Area Rotate", 3008: "Area Scale", 3009: "Area Fade", 3010: "Area Tint", 3017: "Enter Move", 3018: "Enter Rotate", 3019: "Enter Scale", 3020: "Enter Fade", 3021: "Enter Tint", 3023: "Enter Stop", 3024: "Area Stop", 3600: "End Trigger",
       3645: "Force Block 02", 3662: "Link Visible"
     };
     return names[id] || `Trigger ${id}`;
