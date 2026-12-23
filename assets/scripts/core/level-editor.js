@@ -1549,6 +1549,12 @@ class LevelEditor {
             }
             this._level.stepAlphaTriggers(subStepDelta / 60);
             this._level.checkRotateTriggers(playerX);
+            if (this._level.checkTouchRotateTriggers) {
+                this._level.checkTouchRotateTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchRotateTriggers(playerX, this._state2.y);
+                }
+            }
             this._level.stepRotateTriggers(subStepDelta / 60);
             this._level.checkStopTriggers?.(playerX);
             if (this._level.checkTouchStopTriggers) {
@@ -1636,6 +1642,12 @@ class LevelEditor {
             }
             this._level.checkCountTriggers?.(playerX, this._colorManager);
             this._level.checkCollisionTriggers?.(playerX);
+            if (this._level.checkTouchCollisionTriggers) {
+                this._level.checkTouchCollisionTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchCollisionTriggers(playerX, this._state2.y);
+                }
+            }
             this._level.updateCollisionTriggers?.();
             if (this._level.checkTouchCountTriggers) {
                 this._level.checkTouchCountTriggers(playerX, this._state.y, this._colorManager);
@@ -1672,7 +1684,20 @@ class LevelEditor {
                 }
             }
             this._level.checkPulseTriggers(playerX);
+            if (this._level.checkTouchPulseTriggers) {
+                this._level.checkTouchPulseTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchPulseTriggers(playerX, this._state2.y);
+                }
+            }
             this._level.stepPulseTriggers(subStepDelta / 60, this._colorManager);
+            this._level.checkEnterEffectTriggers(playerX);
+            if (this._level.checkTouchEnterEffectTriggers) {
+                this._level.checkTouchEnterEffectTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) {
+                    this._level.checkTouchEnterEffectTriggers(playerX, this._state2.y);
+                }
+            }
             this._level.checkTimeWarpTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
             this._colorManager.step(subStepDelta / 60);
             if (!this._state.isDead) {

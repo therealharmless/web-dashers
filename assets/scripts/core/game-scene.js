@@ -1672,11 +1672,21 @@ class GameScene extends UIScene {
     this._gprMove = "right";
     this._gprGravity = "down";
   }
+  _fireGameplayRotateTrigger(index, trig) {
+    if (!trig || this._gprFired.has(index)) return;
+    const dirs = [null, "up", "down", "left", "right"];
+    this._gprFired.add(index);
+    if (!trig.channelOnly) {
+      if (trig.arrowDir >= 1 && trig.arrowDir <= 4) this._gprMove = dirs[trig.arrowDir];
+      if (trig.gravityDir >= 1 && trig.gravityDir <= 4) this._gprGravity = dirs[trig.gravityDir];
+      this._applyGameplayRotation(trig);
+    }
+    if (trig.changeChannel) this._gprChannel = trig.targetChannel | 0;
+  }
   _checkGameplayRotateTriggers(playerX) {
     const list = this._level?._gameplayRotateTriggers;
     if (!list || !list.length) return;
     if (!this._gprFired) this._resetGameplayRotationState();
-    const dirs = [null, "up", "down", "left", "right"];
     const st = this._state;
     for (let i = 0; i < list.length; i++) {
       if (this._gprFired.has(i)) continue;
@@ -1691,13 +1701,25 @@ class GameScene extends UIScene {
         passed = playerX >= trig.x;
       }
       if (!passed) continue;
-      this._gprFired.add(i);
-      if (!trig.channelOnly) {
-        if (trig.arrowDir >= 1 && trig.arrowDir <= 4) this._gprMove = dirs[trig.arrowDir];
-        if (trig.gravityDir >= 1 && trig.gravityDir <= 4) this._gprGravity = dirs[trig.gravityDir];
-        this._applyGameplayRotation(trig);
+      this._fireGameplayRotateTrigger(i, trig);
+    }
+  }
+  _checkTouchGameplayRotateTriggers(playerX, playerY) {
+    const level = this._level;
+    const list = level?._gameplayRotateTriggers;
+    if (!list || !list.length) return;
+    if (!this._gprFired) this._resetGameplayRotationState();
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    const halfHitbox = level._getTouchTriggerHalfHitbox();
+    for (const trig of level._nearTrigs(list, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered) continue;
+      if ((trig.channel | 0) !== (this._gprChannel | 0)) continue;
+      const index = list.indexOf(trig);
+      if (index < 0 || this._gprFired.has(index)) continue;
+      if (level._isTouchTriggerHit(px, py, trig, halfHitbox)) {
+        this._fireGameplayRotateTrigger(index, trig);
       }
-      if (trig.changeChannel) this._gprChannel = trig.targetChannel | 0;
     }
   }
   _applyGameplayRotation(trig) {
@@ -4134,10 +4156,13 @@ class GameScene extends UIScene {
         }
         this._level.checkMoveTriggers(playerX);
         this._checkGameplayRotateTriggers(playerX);
+        this._checkTouchGameplayRotateTriggers(playerX, this._state.y);
+        if (this._isDual && !this._state2.isDead) this._checkTouchGameplayRotateTriggers(playerX, this._state2.y);
         this._level.checkShaderTriggers?.(playerX, this._state.y);
         this._checkCameraTriggers(playerX, this._state.y);
         this._level.checkOptionsTriggers?.(playerX);
         this._level.checkTouchOptionsTriggers?.(playerX, this._state.y);
+        if (this._isDual && !this._state2.isDead) this._level.checkTouchOptionsTriggers?.(playerX, this._state2.y);
         if (this._level.player1ControlsDisabled) {
           this._state.upKeyDown = false;
           this._state.upKeyPressed = false;
@@ -4149,6 +4174,10 @@ class GameScene extends UIScene {
           this._state2.queuedHold = false;
         }
         this._level.checkBgTriggers?.(playerX);
+        if (this._level.checkTouchBgTriggers) {
+          this._level.checkTouchBgTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchBgTriggers(playerX, this._state2.y);
+        }
         this._level.checkGradientTriggers?.(playerX, this._state.y);
         this._level.checkSpawnTriggers(playerX);
         if (this._level.checkTouchSpawnTriggers) {
@@ -4175,6 +4204,10 @@ class GameScene extends UIScene {
         }
         this._level.stepAlphaTriggers(subStepDelta / 60);
         this._level.checkRotateTriggers(playerX);
+        if (this._level.checkTouchRotateTriggers) {
+          this._level.checkTouchRotateTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchRotateTriggers(playerX, this._state2.y);
+        }
         this._level.stepRotateTriggers(subStepDelta / 60);
         this._level.checkScaleTriggers?.(playerX);
         if (this._level.checkTouchScaleTriggers) {
@@ -4273,6 +4306,10 @@ class GameScene extends UIScene {
         }
         this._level.checkCountTriggers?.(playerX, this._colorManager);
         this._level.checkCollisionTriggers?.(playerX);
+        if (this._level.checkTouchCollisionTriggers) {
+          this._level.checkTouchCollisionTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchCollisionTriggers(playerX, this._state2.y);
+        }
         this._level.updateCollisionTriggers?.();
         if (this._level.checkTouchCountTriggers) {
           this._level.checkTouchCountTriggers(playerX, this._state.y, this._colorManager);
@@ -4309,9 +4346,17 @@ class GameScene extends UIScene {
           }
         }
         this._level.checkPulseTriggers(playerX);
+        if (this._level.checkTouchPulseTriggers) {
+          this._level.checkTouchPulseTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchPulseTriggers(playerX, this._state2.y);
+        }
         this._level.stepPulseTriggers(subStepDelta / 60, this._colorManager);
         this._colorManager.step(subStepDelta / 60);
         this._level.checkEnterEffectTriggers(playerX);
+        if (this._level.checkTouchEnterEffectTriggers) {
+          this._level.checkTouchEnterEffectTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchEnterEffectTriggers(playerX, this._state2.y);
+        }
         this._level.checkTimeWarpTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
         this._level.checkBgEffectTriggers?.(playerX);
         this._level.checkGhostTrailTriggers?.(playerX);
