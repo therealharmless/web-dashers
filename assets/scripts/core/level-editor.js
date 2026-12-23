@@ -758,6 +758,24 @@ class LevelEditor {
 
     this._level._collisionSections = [];
     this._level._groupColliders = {};
+    const collisionBlocks = [];
+    if (Array.isArray(window.levelObjects)) {
+        for (const saveObj of window.levelObjects) {
+            if (!saveObj || parseInt(saveObj.id ?? 0, 10) !== 1816) continue;
+            const raw = saveObj._raw || {};
+            const blockScaleRaw = Number(saveObj.scale);
+            const blockScale = Number.isFinite(blockScaleRaw) && blockScaleRaw > 0 ? blockScaleRaw : 1;
+            collisionBlocks.push({
+                blockId: parseInt(raw[80] ?? raw["80"] ?? 0, 10) || 0,
+                dynamic: String(raw[94] ?? raw["94"] ?? "0") === "1",
+                x: (parseFloat(saveObj.x ?? raw[2] ?? raw["2"] ?? 0) || 0) * 2,
+                y: (parseFloat(saveObj.y ?? raw[3] ?? raw["3"] ?? 0) || 0) * 2,
+                half: 30 * blockScale,
+                _eeGroups: this._level._getLevelObjectGroupIds ? this._level._getLevelObjectGroupIds(saveObj) : []
+            });
+        }
+    }
+    this._level._collisionBlocks = collisionBlocks;
 
     for (const collider of this._level.objects) {
         if (!collider) continue;
@@ -1738,6 +1756,7 @@ class LevelEditor {
     this._bg.setTint(this._colorManager.getHex(fs));
     this._level.setGroundColor(this._colorManager.getHex(gs));
     this._level.updateVisibility(this._cameraX);
+    this._level.applyEnterEffects(this._cameraX);
     this._level.updateObjectDebugIds();
     window.BeastAnim.update(this, deltaTime);
     this._refreshEditorPlaytestGlowVisibility();
@@ -2406,6 +2425,7 @@ class LevelEditor {
         syncTriggerPosition(this._level?._pulseTriggers);
         syncTriggerPosition(this._level?._spawnTriggers);
         syncTriggerPosition(this._level?._timeWarpTriggers);
+        syncTriggerPosition(this._level?._collisionTriggers);
     }
 
     const sortTriggers = (list) => {
@@ -2419,6 +2439,7 @@ class LevelEditor {
     sortTriggers(this._level?._pulseTriggers);
     sortTriggers(this._level?._spawnTriggers);
     sortTriggers(this._level?._timeWarpTriggers);
+    sortTriggers(this._level?._collisionTriggers);
 
     this._refreshEditorCollisionCaches();
     this._recordEditorHistory();
@@ -2939,6 +2960,7 @@ class LevelEditor {
     if (Array.isArray(window.levelObjects)) {
         for (const saveIndex of saveIndexes) {
             window.levelObjects[saveIndex] = null;
+            if (this._level) this._level._liveObjectIdCache = null;
         }
     }
 
@@ -3480,6 +3502,7 @@ class LevelEditor {
 
     if (Array.isArray(window.levelObjects) && saveIndex !== -1) {
         window.levelObjects[saveIndex] = null;
+        if (this._level) this._level._liveObjectIdCache = null;
     }
 
     this._refreshEditorCollisionCaches();
@@ -5708,6 +5731,7 @@ class LevelEditor {
     updateTriggerList(this._level._pulseTriggers);
     updateTriggerList(this._level._spawnTriggers);
     updateTriggerList(this._level._timeWarpTriggers);
+    updateTriggerList(this._level._collisionTriggers);
 
     if (this._level.updateTriggerEditorVisuals) this._level.updateTriggerEditorVisuals();
   }
@@ -7015,6 +7039,7 @@ class LevelEditor {
     updateList(this._level?._countTriggers);
     updateList(this._level?._instantCountTriggers);
     updateList(this._level?._itemCompareTriggers);
+    updateList(this._level?._collisionTriggers);
     this._syncEditorToggleOrbColliders(saveObj);
     this._refreshSelectedTriggerTargetLabel();
     this._level?.updateTriggerEditorVisuals?.();
@@ -7043,8 +7068,10 @@ class LevelEditor {
         if (rawKey === "11") trigger.touchTriggered = !!enabled;
         if (rawKey === "62") trigger.spawnTriggered = !!enabled;
         if (rawKey === "56") trigger.activate = !!enabled;
+        if (rawKey === "93") trigger.onExit = !!enabled;
         if (rawKey === "58") trigger.lockX = !!enabled;
         if (rawKey === "59") trigger.lockY = !!enabled;
+        if (rawKey === "70") trigger.lockRotation = !!enabled;
         if (rawKey === "104") trigger.multiActivate = !!enabled;
         if (rawKey === "302") trigger.lockCameraX = !!enabled;
         if (rawKey === "303") trigger.lockCameraY = !!enabled;
@@ -7068,6 +7095,7 @@ class LevelEditor {
     updateList(this._level?._instantCountTriggers);
     updateList(this._level?._itemEditTriggers);
     updateList(this._level?._itemCompareTriggers);
+    updateList(this._level?._collisionTriggers);
     updateList(this._level?._itemPersistTriggers);
     this._syncEditorToggleOrbColliders(saveObj);
     this._level?.updateTriggerEditorVisuals?.();
@@ -8171,6 +8199,7 @@ class LevelEditor {
     updateList(this._level?._instantCountTriggers);
     updateList(this._level?._itemEditTriggers);
     updateList(this._level?._itemCompareTriggers);
+    updateList(this._level?._collisionTriggers);
     updateList(this._level?._itemPersistTriggers);
 
     if (this._level?.updateTriggerEditorVisuals) this._level.updateTriggerEditorVisuals();
@@ -10071,6 +10100,43 @@ class LevelEditor {
     if (!saveObj) return;
     const parsed = Number(value);
     const next = Number.isFinite(parsed) ? (decimal ? Math.round(parsed * 1000) / 1000 : Math.round(parsed)) : 0;
+    const linkedId = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : window.editorSelectedObject;
+    const rawKey = String(key);
+    const syncTrigger = (list, apply) => {
+      if (!Array.isArray(list)) return;
+      for (const trigger of list) {
+        if (trigger && trigger.uid === linkedId) apply(trigger);
+      }
+    };
+    const triggerId = parseInt(saveObj.id ?? 0, 10);
+    if (triggerId === 1006) {
+      syncTrigger(this._level?._pulseTriggers, (trigger) => {
+        if (rawKey === "45") trigger.fadeIn = next;
+        else if (rawKey === "46") trigger.hold = next;
+        else if (rawKey === "47") trigger.fadeOut = next;
+        else if (rawKey === "7") trigger.color = { ...(trigger.color || {}), r: next };
+        else if (rawKey === "8") trigger.color = { ...(trigger.color || {}), g: next };
+        else if (rawKey === "9") trigger.color = { ...(trigger.color || {}), b: next };
+        else if (rawKey === "52") {
+          trigger.targetType = next;
+          const target = parseInt(saveObj._raw?.[51] ?? saveObj._raw?.["51"] ?? 0, 10) || 0;
+          trigger.targetGroup = next === 1 ? target : 0;
+          trigger.targetChannel = next === 0 ? target : 0;
+        }
+      });
+    } else if (triggerId === 1346) {
+      syncTrigger(this._level?._rotateTriggers, (trigger) => {
+        if (rawKey === "68") trigger.degrees = next;
+        else if (rawKey === "10") trigger.duration = next;
+        else if (rawKey === "69") trigger.times360 = next;
+        else if (rawKey === "71") trigger.centerGroup = Math.max(0, next);
+      });
+    } else if (triggerId === 1815) {
+      syncTrigger(this._level?._collisionTriggers, (trigger) => {
+        if (rawKey === "80") trigger.blockA = next;
+        else if (rawKey === "95") trigger.blockB = next;
+      });
+    }
     saveObj._raw = saveObj._raw || {};
     saveObj._raw[key] = String(next);
     saveObj._raw[String(key)] = String(next);
