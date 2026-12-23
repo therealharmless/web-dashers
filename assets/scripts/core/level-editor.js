@@ -1226,6 +1226,9 @@ class LevelEditor {
 
     this._editorPlaytestActive = true;
     this._editorPlaytestPaused = false;
+    this._setParticleTimeScale?.(1);
+    this._player?.setDeathAnimationPaused?.(false);
+    this._player2?.setDeathAnimationPaused?.(false);
     this._spaceWasDown = !!this.input.activePointer?.isDown;
     this._deltaBuffer = 0;
     this._physicsFrame = 0;
@@ -1294,6 +1297,9 @@ class LevelEditor {
         };
         this._editorPlaytestPaused = true;
         this._audio.pauseMusic();
+        this._setParticleTimeScale?.(0);
+        this._player?.setDeathAnimationPaused?.(true);
+        this._player2?.setDeathAnimationPaused?.(true);
         this._setEditorPlaytestGuiVisible(true);
         this._setEditorLevelSectionsFullyVisible();
         this._refreshEditorPlaytestControls();
@@ -1307,6 +1313,9 @@ class LevelEditor {
     };
 
     this._editorPlaytestPaused = false;
+    this._setParticleTimeScale?.(1);
+    this._player?.setDeathAnimationPaused?.(false);
+    this._player2?.setDeathAnimationPaused?.(false);
     this._setEditorPlaytestGuiVisible(false);
     this._setEditorZoomInstant(resumeView.zoom || 1, resumeView.cameraX || 0, resumeView.cameraY || 0);
     this._cameraXRef._v = this._cameraX;
@@ -1329,6 +1338,9 @@ class LevelEditor {
 
     this._editorPlaytestActive = false;
     this._editorPlaytestPaused = false;
+    this._setParticleTimeScale?.(1);
+    this._player?.setDeathAnimationPaused?.(false);
+    this._player2?.setDeathAnimationPaused?.(false);
     this._spaceWasDown = false;
     this._deltaBuffer = 0;
 

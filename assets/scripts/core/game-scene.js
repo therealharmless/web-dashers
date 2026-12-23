@@ -3575,7 +3575,7 @@ class GameScene extends UIScene {
         if (this._editorPlaytestActive && this._editorPlaytestPaused) {
             this._levelEditor._applyEditorPlaytestCameraView?.();
             this._levelEditor._refreshEditorPlaytestGlowVisibility();
-            this._levelEditor._syncEditorPlaytestPlayerVisual(deltaTime / 1000);
+            this._levelEditor._syncEditorPlaytestPlayerVisual(0);
         }
         return;
     }
