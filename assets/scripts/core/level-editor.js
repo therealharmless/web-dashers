@@ -41,6 +41,7 @@ class LevelEditor {
   }
 
   _handleEditorCamera(delta) {
+    if (this._editorPlaytestActive && this._editorPlaytestPaused && this._hasActiveEditorPlaytestCameraTrigger()) return;
     if (this._editorTextInputFocused) {
         this._level.container.x = -this._cameraX;
         this._level.container.y = -this._cameraY;
@@ -1017,6 +1018,25 @@ class LevelEditor {
   }
 
 
+  _hasActiveEditorPlaytestCameraTrigger() {
+    if (!this._editorPlaytestActive) return false;
+    const zoom = Number(this._camZoom) || 1;
+    const rot = Number(this._camRot) || 0;
+    if (Math.abs(zoom - 1) > 1e-4 || Math.abs(rot) > 1e-5) return true;
+    if (this._camZoomTween || this._camRotTween) return true;
+    if (this._camStaticX || this._camStaticY || this._camStaticExit) return true;
+    const edges = this._camEdges;
+    if (edges && ["left", "right", "up", "down"].some(key => edges[key] !== null && edges[key] !== undefined)) return true;
+    const level = this._level;
+    if (level) {
+        const offsetX = Number(level.cameraOffsetX) || 0;
+        const offsetY = Number(level.cameraOffsetY) || 0;
+        if (Math.abs(offsetX) > 1e-4 || Math.abs(offsetY) > 1e-4) return true;
+    }
+    return false;
+  }
+
+
   _applyEditorPlaytestCameraView() {
     if (!this._level) return;
     const _editorCameraY = this._cameraY;
@@ -1950,11 +1970,7 @@ class LevelEditor {
 
   _adjustZoom(delta, anchorX = screenWidth / 2, anchorY = screenHeight / 2) {
     if (this._editorPlaytestActive && !this._editorPlaytestPaused) return;
-    if (this._editorPlaytestActive) {
-        const camZoom = Number(this._camZoom) || 1;
-        const camRot = Number(this._camRot) || 0;
-        if (Math.abs(camZoom - 1) > 1e-4 || Math.abs(camRot) > 1e-5) return;
-    }
+    if (this._editorPlaytestActive && this._hasActiveEditorPlaytestCameraTrigger()) return;
 
     const oldZoom = this._editorZoom;
     let newZoom = oldZoom + delta;
@@ -11837,6 +11853,7 @@ LevelEditor.methodNames = [
   "_hideEditorPlaytestPlayer",
   "_syncEditorPlaytestPlayerVisual",
   "_applyEditorPlaytestCameraView",
+  "_hasActiveEditorPlaytestCameraTrigger",
   "_getLatestEditorStartPosition",
   "_applyEditorPlaytestStartPosition",
   "_applyEditorPlaytestStartMode",

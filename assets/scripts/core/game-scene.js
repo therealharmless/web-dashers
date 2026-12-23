@@ -3543,6 +3543,7 @@ class GameScene extends UIScene {
         this._hitObjects = this.input.hitTestPointer(pointer);
         this._levelEditor._handleEditorCamera(deltaTime);
         this._levelEditor._updateEditorGrid();
+        const editorPlaytestViewLocked = !!(this._editorPlaytestActive && this._editorPlaytestPaused && this._levelEditor._hasActiveEditorPlaytestCameraTrigger?.());
         if (pointer.isDown && !this._isDraggingSlider) {
             if (this._isSwipeEnabled) {
               if (this._editorTab !== "edit") {
@@ -3563,8 +3564,10 @@ class GameScene extends UIScene {
                 const dragDistance = Math.sqrt(dragX * dragX + dragY * dragY);
                 if (dragDistance > 10) {
                     this._isDragging = true;
-                    this._cameraX = this._cameraStartX - dragX;
-                    this._cameraY = this._cameraStartY - dragY;
+                    if (!editorPlaytestViewLocked) {
+                        this._cameraX = this._cameraStartX - dragX;
+                        this._cameraY = this._cameraStartY - dragY;
+                    }
                 }
             }
         }
