@@ -1480,7 +1480,9 @@ class LevelEditor {
                 this._player.updateSpiderSideways(horizontalDelta, verticalDelta, centerX);
             } else {
                 this._player.updateJump(verticalDelta);
+                this._level.applyForceToState?.(this._state, this._playerWorldX, verticalDelta);
                 this._state.y += this._state.yVelocity * verticalDelta;
+                this._playerWorldX += horizontalDelta;
                 this._player.checkCollisions(this._playerWorldX - centerX);
             }
             const primaryGravityChanged = this._isDual && !!this._state.gravityFlipped !== primaryGravityBefore;
@@ -1496,8 +1498,6 @@ class LevelEditor {
                 this._player2.killPlayer();
             }
 
-            if (!primarySideways) this._playerWorldX += horizontalDelta;
-
             if (this._isDual && !this._state2.isDead) {
                 this._copyDualInputFlags?.(dualInputState, this._state2);
                 if (this._shouldSuppressDualGravityAction?.(this._state2, primaryGravitySynced)) {
@@ -1509,11 +1509,12 @@ class LevelEditor {
                 const secondaryBallInputGravity = this._state2.isBall && this._state2.upKeyPressed;
                 const secondarySpiderInputGravity = this._state2.isSpider && this._state2.upKeyPressed;
                 this._player2.updateJump(verticalDelta);
+                this._level.applyForceToState?.(this._state2, this._playerWorldX, verticalDelta);
                 if (!this._state2.upKeyPressed) this._state.upKeyPressed = false;
                 if (!this._state2.queuedHold) this._state.queuedHold = false;
                 if (this._state2._orbActivationConsumedForPress) this._state._orbActivationConsumedForPress = true;
                 this._state2.y += this._state2.yVelocity * verticalDelta;
-                this._player2.checkCollisions(primarySideways ? (this._playerWorldX - centerX) : (this._playerWorldX - centerX - horizontalDelta));
+                this._player2.checkCollisions(this._playerWorldX - centerX);
                 if (this._isDual && !this._state2.isDead && secondarySharedBefore !== undefined && this._getDualSharedSignature?.(this._state2) !== secondarySharedBefore) {
                     this._syncDualGlobalsFromSecondary?.({
                         skipBallInputGravity: secondaryBallInputGravity,
