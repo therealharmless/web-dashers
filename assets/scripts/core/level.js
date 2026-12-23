@@ -6432,6 +6432,7 @@ window.LevelObject = class LevelObject {
     this._shaderTriggerIdx = 0;
     this._shaderTweens = [];
     this._activeShaderWaves = [];
+    this._touchShaderTriggerActivated = new Set();
     this._shaderFx = {
       grayscale: 0, sepia: 0, invert: 0, hue: 0, blur: 0,
       chromaX: 0, chromaY: 0,
@@ -6452,19 +6453,22 @@ window.LevelObject = class LevelObject {
     if (!this._shaderFx) this.resetShaderTriggers();
     while (this._shaderTriggerIdx < list.length) {
       const trig = list[this._shaderTriggerIdx];
-      if (trig.touchTriggered) {
-        if (trig.x > playerX) break;
-        if (trig.x < playerX - 80) { this._shaderTriggerIdx++; continue; }
-        if (typeof playerY === "number" && Math.abs(playerY - trig.y) <= 80) {
-          this._shaderTriggerIdx++;
-          this._startShaderTrigger(trig);
-          continue;
-        }
-        break;
-      }
       if (trig.x > playerX) break;
       this._shaderTriggerIdx++;
-      this._startShaderTrigger(trig);
+      if (!trig.touchTriggered) this._startShaderTrigger(trig);
+    }
+    if (typeof playerY !== "number" || !Number.isFinite(playerY)) return;
+    const px = Number(playerX) || 0;
+    const halfHitbox = this._getTouchTriggerHalfHitbox();
+    this._touchShaderTriggerActivated ||= new Set();
+    for (const trig of this._nearTrigs(list, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},shader`;
+      if (this._touchShaderTriggerActivated.has(uid)) continue;
+      if (this._isTouchTriggerHit(px, playerY, trig, halfHitbox)) {
+        this._touchShaderTriggerActivated.add(uid);
+        this._startShaderTrigger(trig);
+      }
     }
   }
   _startShaderTrigger(trig) {
