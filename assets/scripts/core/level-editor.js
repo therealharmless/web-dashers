@@ -1958,6 +1958,7 @@ class LevelEditor {
     const _cullZoom = Math.max(0.05, Number(this._camZoom) || 1);
     const _cullViewW = screenWidth / _cullZoom;
     this._level.updateVisibility(this._cameraX + screenWidth / 2 - _cullViewW / 2, _cullViewW);
+    this._level.applyAreaEffects?.();
     this._level.applyEnterEffects(this._cameraX);
     this._level.updateObjectDebugIds();
     window.BeastAnim.update(this, deltaTime);
@@ -10507,9 +10508,20 @@ class LevelEditor {
       case 3010:
         return [
           num("Target Group", 51, { group: true }),
-          num("Area Group", 57),
-          num("Duration", 10, { decimal: true })
+          num("Center Group", 71),
+          num("Center Special", 538, { signed: true }),
+          num("Effect ID", 225),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Offset Y", 252, { decimal: true, signed: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Color Channel", 260),
+          num("Tint", 265, { decimal: true }),
+          bool("Main Only", 65),
+          bool("Detail Only", 66)
         ];
+      case 3024:
+        return [num("Effect ID", 51)];
       case 3020:
         return [
           num("Enter Channel", 344),
@@ -10570,7 +10582,7 @@ class LevelEditor {
       1914: "Static Camera", 1916: "Offset Trigger", 1931: "End Trigger", 1935: "Time Warp Trigger",
       2015: "Camera Rotate", 2016: "Camera Guide", 2062: "Edge Trigger", 2067: "Scale Trigger",
       2069: "Force Block 01", 2900: "Game Rotate", 2999: "Setup MG", 3006: "Area Move",
-      3010: "Area Tint", 3020: "Enter Fade", 3021: "Enter Tint", 3023: "Enter Stop", 3600: "End Trigger",
+      3010: "Area Tint", 3020: "Enter Fade", 3021: "Enter Tint", 3023: "Enter Stop", 3024: "Area Stop", 3600: "End Trigger",
       3645: "Force Block 02", 3662: "Link Visible"
     };
     return names[id] || `Trigger ${id}`;

@@ -882,6 +882,11 @@ window.LevelObject = class LevelObject {
     this._customEnterTriggerIdx = 0;
     this._touchCustomEnterTriggerActivated = new Set();
     this._customEnterEffects = [Array.from({ length: 101 }, () => []), Array.from({ length: 101 }, () => [])];
+    this._areaTriggers = [];
+    this._areaTriggerIdx = 0;
+    this._touchAreaTriggerActivated = new Set();
+    this._activeAreaEffects = [];
+    this._areaTintedSprites = new Set();
     this._moveTriggers = [];
     this._moveTriggerIdx = 0;
     this._activeMoveTweens = [];
@@ -3263,6 +3268,45 @@ window.LevelObject = class LevelObject {
       });
     }
 
+    if (levelObj.id === 3010 || levelObj.id === 3024) {
+      const _raw = levelObj._raw || {};
+      const rawStr = (key, fallback = "0") => String(_raw[key] ?? _raw[String(key)] ?? fallback);
+      const rawNum = (key, fallback = 0) => {
+        const n = parseFloat(_raw[key] ?? _raw[String(key)]);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const rawInt = (key, fallback = 0) => {
+        const n = parseInt(_raw[key] ?? _raw[String(key)], 10);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const _isStopArea = Number(levelObj.id) === 3024;
+      this._areaTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: rawStr(11) === "1",
+        kind: Number(levelObj.id),
+        targetGroup: _isStopArea ? 0 : rawInt(51, 0),
+        centerGroup: _isStopArea ? 0 : rawInt(71, 0),
+        centerSpecial: _isStopArea ? 0 : rawInt(538, 0),
+        effectId: _isStopArea ? rawInt(51, 0) : rawInt(225, 0),
+        length: rawNum(222, 0) * 2,
+        offset: rawNum(220, 0) * 2,
+        offsetY: rawNum(252, 0) * 2,
+        modFront: rawNum(263, 1),
+        modBack: rawNum(264, 1),
+        deadzone: rawNum(282, 0),
+        easeType: rawInt(242, 0),
+        easeRate: rawNum(243, 2),
+        inbound: rawStr(276) === "1",
+        tintChannel: rawInt(260, 0),
+        tint: rawNum(265, 0),
+        hsvMode: rawStr(278) === "1",
+        mainOnly: rawStr(65) === "1",
+        detailOnly: rawStr(66) === "1"
+      });
+    }
+
     if (levelObj.id === 901) {
       const _raw = levelObj._raw;
       this._moveTriggers.push({
@@ -5127,6 +5171,7 @@ window.LevelObject = class LevelObject {
     this._colorTriggers.sort((a, b) => a.x - b.x);
     this._enterEffectTriggers.sort((a, b) => a.x - b.x);
     this._customEnterTriggers.sort((a, b) => a.x - b.x);
+    this._areaTriggers.sort((a, b) => a.x - b.x);
     this._moveTriggers.sort((a, b) => a.x - b.x);
     this._alphaTriggers.sort((a, b) => a.x - b.x);
     this._rotateTriggers.sort((a, b) => a.x - b.x);
@@ -5896,6 +5941,26 @@ window.LevelObject = class LevelObject {
     this._activeEnterEffect = trig.effect;
     this._activeExitEffect = trig.effect;
   }
+  _executeAreaTrigger(trig) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    if (!Array.isArray(this._activeAreaEffects)) this._activeAreaEffects = [];
+    const list = this._activeAreaEffects;
+    if (trig.kind === 3024) {
+      if (!trig.effectId) list.length = 0;
+      else {
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i] && list[i].effectId === trig.effectId) list.splice(i, 1);
+        }
+      }
+      return;
+    }
+    if (trig.effectId > 0) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i] && list[i].effectId === trig.effectId) list.splice(i, 1);
+      }
+    }
+    list.push(trig);
+  }
   _executeCustomEnterEffect(trig) {
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
     if (!this._customEnterEffects) this._customEnterEffects = [Array.from({ length: 101 }, () => []), Array.from({ length: 101 }, () => [])];
@@ -5937,6 +6002,13 @@ window.LevelObject = class LevelObject {
       this._customEnterTriggerIdx++;
       if (!trig.spawnTriggered && !trig.touchTriggered) this._executeCustomEnterEffect(trig);
     }
+    const areaList = this._areaTriggers || [];
+    while ((this._areaTriggerIdx || 0) < areaList.length) {
+      const trig = areaList[this._areaTriggerIdx];
+      if (!(trig.x <= _0x5d0838)) break;
+      this._areaTriggerIdx++;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._executeAreaTrigger(trig);
+    }
   }
   checkTouchEnterEffectTriggers(playerX, playerY) {
     const px = Number(playerX) || 0;
@@ -5962,6 +6034,18 @@ window.LevelObject = class LevelObject {
       if (this._isTouchTriggerHit(px, py, trig, halfHitbox)) {
         this._touchCustomEnterTriggerActivated.add(uid);
         this._executeCustomEnterEffect(trig);
+      }
+    }
+    const areaList = this._areaTriggers || [];
+    if (!areaList.length) return;
+    this._touchAreaTriggerActivated ||= new Set();
+    for (const trig of this._nearTrigs(areaList, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},area`;
+      if (this._touchAreaTriggerActivated.has(uid)) continue;
+      if (this._isTouchTriggerHit(px, py, trig, halfHitbox)) {
+        this._touchAreaTriggerActivated.add(uid);
+        this._executeAreaTrigger(trig);
       }
     }
   }
@@ -7299,6 +7383,7 @@ window.LevelObject = class LevelObject {
       this._activeExitEffect = trig.effect;
     }
     for (const trig of spawnMatches(this._customEnterTriggers)) this._executeCustomEnterEffect(trig);
+    for (const trig of spawnMatches(this._areaTriggers || [])) this._executeAreaTrigger(trig);
     for (const trig of spawnMatches(this._moveTriggers)) this._startMoveTriggerTween(trig);
     for (const trig of spawnMatches(this._alphaTriggers)) this._startAlphaTriggerTween(trig);
     for (const trig of spawnMatches(this._rotateTriggers)) this._startRotateTriggerTween(trig);
@@ -9329,6 +9414,10 @@ window.LevelObject = class LevelObject {
     this._customEnterTriggerIdx = 0;
     this._touchCustomEnterTriggerActivated = new Set();
     this._customEnterEffects = [Array.from({ length: 101 }, () => []), Array.from({ length: 101 }, () => [])];
+    this._areaTriggerIdx = 0;
+    this._touchAreaTriggerActivated = new Set();
+    this._activeAreaEffects = [];
+    this._areaTintedSprites = new Set();
     for (let _0x17a21d = 0; _0x17a21d < this._sections.length; _0x17a21d++) {
       if (!this._flatDepth) this._setSectionVisible(_0x17a21d, true);
       const _0x14a035 = this._sections[_0x17a21d];
@@ -9347,6 +9436,7 @@ window.LevelObject = class LevelObject {
             visMinSection._eeEffectScale = 1;
             visMinSection.setAlpha(this._getGroupOpacityForSprite(visMinSection));
             if (visMinSection._eeEnterTinted) this._restoreEnterTint(visMinSection);
+          if (visMinSection._eeAreaTinted) this._restoreAreaTint(visMinSection);
             continue;
           }
           visMinSection.x = visMinSection._eeWorldX + (visMinSection._eeVisOffX || 0);
@@ -9357,6 +9447,7 @@ window.LevelObject = class LevelObject {
           visMinSection._eeCustomAlphaPending = false;
           visMinSection.setAlpha(this._getGroupOpacityForSprite(visMinSection));
           if (visMinSection._eeEnterTinted) this._restoreEnterTint(visMinSection);
+          if (visMinSection._eeAreaTinted) this._restoreAreaTint(visMinSection);
         }
       }
     }
@@ -9451,6 +9542,115 @@ window.LevelObject = class LevelObject {
     }
   }
 
+  applyAreaEffects() {
+    const effects = this._activeAreaEffects;
+    const prev = this._areaTintedSprites || (this._areaTintedSprites = new Set());
+    const next = new Set();
+    const planned = new Map();
+    const scene = this._scene || {};
+    if (Array.isArray(effects) && effects.length) {
+      const cm = this._colorManager || scene._colorManager || null;
+      const state = scene._state;
+      const state2 = scene._state2;
+      const camX = Number(this._cameraXRef?.value ?? this._cameraXRef?._v ?? scene._cameraX ?? 0) || 0;
+      const camY = Number(scene._cameraY ?? 0) || 0;
+      const sw = typeof screenWidth === "number" ? screenWidth : 1138;
+      const sh = typeof screenHeight === "number" ? screenHeight : 640;
+      for (const eff of effects) {
+        if (!eff || eff.kind !== 3010 || eff.hsvMode || eff.tintChannel <= 0 || !(eff.tint > 0) || !(eff.length > 0) || eff.targetGroup <= 0) continue;
+        const sprites = this._getUniqueGroupSprites ? this._getUniqueGroupSprites(eff.targetGroup) : [];
+        if (!sprites.length) continue;
+        let cx = 0, cy = 0;
+        const sp = eff.centerSpecial | 0;
+        if (sp !== 0) {
+          const halfW = sw / 2, halfH = sh / 2;
+          if (sp === -1) { cx = Number(scene._playerWorldX ?? 0) || 0; cy = Number(state?.y ?? 0) || 0; }
+          else if (sp === -2) { cx = Number(scene._player2WorldX ?? scene._playerWorldX ?? 0) || 0; cy = Number(state2?.y ?? state?.y ?? 0) || 0; }
+          else if (sp === -3) { cx = camX + halfW; cy = T - (halfH - camY); }
+          else if (sp === -4) { cx = camX; cy = T - (sh - camY); }
+          else if (sp === -5) { cx = camX; cy = T - (halfH - camY); }
+          else if (sp === -6) { cx = camX; cy = T - (0 - camY); }
+          else if (sp === -7) { cx = camX + halfW; cy = T - (sh - camY); }
+          else if (sp === -8) { cx = camX + halfW; cy = T - (0 - camY); }
+          else if (sp === -9) { cx = camX + sw; cy = T - (sh - camY); }
+          else if (sp === -10) { cx = camX + sw; cy = T - (halfH - camY); }
+          else if (sp === -11) { cx = camX + sw; cy = T - (0 - camY); }
+        } else if (eff.centerGroup > 0) {
+          const cs = this._getUniqueGroupSprites ? this._getUniqueGroupSprites(eff.centerGroup) : [];
+          if (cs.length) { cx = cs[0]._eeWorldX; cy = T - cs[0]._eeBaseY; }
+        }
+        cx += eff.offset || 0;
+        cy += eff.offsetY || 0;
+        const axis = eff.dirType === 1 ? 1 : eff.dirType === 2 ? 2 : 0;
+        for (const spr of sprites) {
+          if (!spr || !spr.active) continue;
+          const sx = spr._eeWorldX;
+          const sy = T - spr._eeBaseY;
+          let d;
+          if (axis === 1) {
+            const rd = sx - cx;
+            d = rd * (rd < 0 ? (eff.modFront ?? 1) : (eff.modBack ?? 1));
+          } else if (axis === 2) {
+            const rd = sy - cy;
+            d = rd * (rd < 0 ? (eff.modFront ?? 1) : (eff.modBack ?? 1));
+          } else {
+            const dx = sx - cx, dy = sy - cy;
+            d = Math.sqrt(dx * dx + dy * dy);
+          }
+          const ratio = d / eff.length;
+          let v;
+          const dz = eff.deadzone || 0;
+          if (dz === 0) v = ratio >= 1 ? 1 : ratio <= 0 ? 0 : ratio;
+          else {
+            const tv = (ratio - dz) / (1 - dz);
+            v = tv >= 1 ? 1 : tv <= 0 ? 0 : tv;
+          }
+          if (eff.inbound) v = 1 - v;
+          if (v >= 1) continue;
+          const eased = (typeof Easing !== "undefined" && Easing.sample)
+            ? Easing.sample(eff.easeType || 0, eff.easeRate > 0 ? eff.easeRate : 2, v) : v;
+          const share = Math.max(0, Math.min(1, (eff.tint || 0) * (1 - eased)));
+          if (share > 0) planned.set(spr, { channel: eff.tintChannel, share, mainOnly: !!eff.mainOnly, detailOnly: !!eff.detailOnly });
+        }
+      }
+      for (const [spr, info] of planned) {
+        if (this._applyAreaTint(spr, info, cm)) next.add(spr);
+      }
+    }
+    for (const spr of prev) {
+      if (!next.has(spr) && spr && spr._eeAreaTinted) this._restoreAreaTint(spr);
+    }
+    this._areaTintedSprites = next;
+  }
+  _applyAreaTint(spr, info, colorManager) {
+    if (!spr || spr._cantColor || (spr._isBlack && !spr._canColor)) return false;
+    if (info.mainOnly && spr._eeEnterColorKind !== 1) return false;
+    if (info.detailOnly && spr._eeEnterColorKind !== 2) return false;
+    if (!colorManager || typeof colorManager.getColor !== "function") return false;
+    const chColor = colorManager.getColor(info.channel);
+    if (!chColor) return false;
+    const curHex = ((spr.tintTopLeft ?? 0xffffff) >>> 0) & 0xffffff;
+    if (!spr._eeAreaTinted) {
+      spr._eeAreaTinted = true;
+      spr._eeAreaBaseTint = curHex;
+    }
+    const baseHex = spr._eeAreaBaseTint ?? curHex;
+    const br = (baseHex >> 16) & 255, bg = (baseHex >> 8) & 255, bb = baseHex & 255;
+    const share = Math.max(0, Math.min(1, info.share));
+    const r = Math.round(br + (chColor.r - br) * share);
+    const g = Math.round(bg + (chColor.g - bg) * share);
+    const b = Math.round(bb + (chColor.b - bb) * share);
+    const outHex = (((r & 255) << 16) | ((g & 255) << 8) | (b & 255)) >>> 0;
+    if (typeof spr.setTint === "function" && curHex !== outHex) spr.setTint(outHex);
+    return true;
+  }
+  _restoreAreaTint(spr) {
+    if (!spr || !spr._eeAreaTinted) return;
+    const baseHex = spr._eeAreaBaseTint;
+    spr._eeAreaTinted = false;
+    spr._eeAreaBaseTint = undefined;
+    if (baseHex !== undefined && typeof spr.setTint === "function") spr.setTint(baseHex);
+  }
   _applyEnterTint(spr, info, colorManager) {
     if (!spr || spr._cantColor || (spr._isBlack && !spr._canColor)) return;
     if (info.mainOnly && spr._eeEnterColorKind !== 1) return;

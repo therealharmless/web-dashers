@@ -3750,6 +3750,7 @@ class GameScene extends UIScene {
       this._bg.setTint(this._colorManager.getHex(fs));
       this._level.setGroundColor(this._colorManager.getHex(gs));
       this._level.setGround2Color?.(this._colorManager.getHex(1009));
+      this._level.applyAreaEffects?.();
       this._level.applyEnterEffects(this._cameraX);
       this._level.updateObjectDebugIds();
       this._updateBackground();
@@ -4468,6 +4469,7 @@ class GameScene extends UIScene {
     this._level.setGroundColor(this._colorManager.getHex(gs));
     this._level.setGround2Color?.(this._colorManager.getHex(1009));
     this._level.updateObjectDebugIds();
+    this._level.applyAreaEffects?.();
     this._level.applyEnterEffects(this._cameraX);
     window.BeastAnim.update(this, deltaTime);
     this._glitterCenterX = this._cameraX + screenWidth / 2;
