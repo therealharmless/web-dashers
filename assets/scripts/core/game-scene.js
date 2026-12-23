@@ -2220,9 +2220,10 @@ class GameScene extends UIScene {
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
   _drawGradients() {
+    const editorPlaytest = !!(window.isEditor && this._editorPlaytestActive);
     const level = this._level;
     const active = level && level._activeGradients;
-    const has = !this._menuActive && active && active.length;
+    const has = (editorPlaytest || !this._menuActive) && active && active.length;
     if (!has) {
       if (this._gradientGfx && this._gradientGfx._wdDrawn) { this._gradientGfx.clear(); this._gradientGfx._wdDrawn = false; }
       if (this._gradientAddGfx && this._gradientAddGfx._wdDrawn) { this._gradientAddGfx.clear(); this._gradientAddGfx._wdDrawn = false; }
@@ -2251,8 +2252,9 @@ class GameScene extends UIScene {
     const cy = h * 0.5;
     const shakeX = level.shakeOffsetX || 0;
     const shakeY = level.shakeOffsetY || 0;
+    const camY = editorPlaytest ? -Number(this._cameraY) : Number(this._cameraY);
     const px = (Number(this._cameraX) || 0) + cx;
-    const py = cy - (Number(this._cameraY) || 0);
+    const py = cy - (Number.isFinite(camY) ? camY : 0);
     const invX = (sx, sy) => {
       const u = (sx - cx - shakeX) / zoom;
       const v = (sy - cy - shakeY) / zoom;

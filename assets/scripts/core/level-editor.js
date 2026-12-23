@@ -596,6 +596,10 @@ class LevelEditor {
     this._level.topContainer.setScale(this._editorZoom);
     this._level.additiveContainer.setScale(this._editorZoom);
     this._level.container.setScale(this._editorZoom);
+    this._level.topContainer.rotation = 0;
+    this._level.additiveContainer.rotation = 0;
+    this._level.container.rotation = 0;
+    this._cameraViewTransformed = false;
 
     this._level.topContainer.x = -this._cameraX;
     this._level.topContainer.y = -this._cameraY;
@@ -721,6 +725,9 @@ class LevelEditor {
     this._level.resetItemEditTriggers?.();
     this._level.resetItemCompareTriggers?.();
     this._level.resetTimeWarpTriggers();
+    this._resetCameraTriggerState?.();
+    this._level.resetShaderTriggers?.();
+    this._level.resetGradientTriggers?.();
     this._level.checkToggleTriggers?.(0);
     this._level.checkItemPersistTriggers?.(0, this._colorManager);
     this._level.checkPickupTriggers?.(0, this._colorManager);
@@ -737,6 +744,8 @@ class LevelEditor {
     this._level.applyColorChannels(this._colorManager);
     this._bg.setTint(this._colorManager.getHex(fs));
     this._level.setGroundColor(this._colorManager.getHex(gs));
+    this._applyShaderFilter?.();
+    this._drawGradients?.();
   }
 
 
@@ -985,6 +994,17 @@ class LevelEditor {
         scalePlayer(this._player, playerScreenY);
         if (this._isDual && this._player2 && !this._state2.isDead) {
             scalePlayer(this._player2, (b(this._state2.y) * zoom) - this._cameraY);
+        }
+    }
+
+    const camZoom = Math.max(0.05, Number(this._camZoom) || 1);
+    const camRot = Number(this._camRot) || 0;
+    if (Math.abs(camZoom - 1) > 1e-4 || Math.abs(camRot) > 1e-5) {
+        const cx = screenWidth / 2;
+        const cy = screenHeight / 2;
+        this._player.applyCameraTransform?.(camZoom, camRot, cx, cy);
+        if (this._isDual && this._player2 && !this._state2.isDead) {
+            this._player2.applyCameraTransform?.(camZoom, camRot, cx, cy);
         }
     }
   }
@@ -1551,6 +1571,22 @@ class LevelEditor {
             }
 
             this._level.checkMoveTriggers(playerX);
+            this._level.checkShaderTriggers?.(playerX, this._state.y);
+            if (this._isDual && !this._state2.isDead) {
+                this._level.checkShaderTriggers?.(playerX, this._state2.y);
+            }
+            {
+                const _editorCameraY = this._cameraY;
+                this._cameraY = -_editorCameraY;
+                try {
+                    this._checkCameraTriggers?.(playerX, this._state.y);
+                    if (this._isDual && !this._state2.isDead) {
+                        this._checkCameraTriggers?.(playerX, this._state2.y);
+                    }
+                } finally {
+                    this._cameraY = _editorCameraY;
+                }
+            }
             this._level.checkOptionsTriggers?.(playerX);
             if (this._level.checkTouchOptionsTriggers) {
                 this._level.checkTouchOptionsTriggers(playerX, this._state.y);
@@ -1574,6 +1610,10 @@ class LevelEditor {
                 if (this._isDual && !this._state2.isDead) {
                     this._level.checkTouchBgTriggers(playerX, this._state2.y);
                 }
+            }
+            this._level.checkGradientTriggers?.(playerX, this._state.y);
+            if (this._isDual && !this._state2.isDead) {
+                this._level.checkGradientTriggers?.(playerX, this._state2.y);
             }
             this._level.checkSpawnTriggers(playerX);
             if (this._level.checkTouchSpawnTriggers) {
@@ -1615,6 +1655,9 @@ class LevelEditor {
                 }
             }
             this._level.stepScaleTriggers?.(subStepDelta / 60);
+            this._stepCameraTriggers?.(subStepDelta / 60);
+            this._level.stepShaderTriggers?.(subStepDelta / 60);
+            this._applyShaderFilter?.();
             this._level.checkStopTriggers?.(playerX);
             if (this._level.checkTouchStopTriggers) {
                 this._level.checkTouchStopTriggers(playerX, this._state.y);
@@ -1828,24 +1871,38 @@ class LevelEditor {
         this._applyBackgroundTriggerId(_pendingBgId);
     }
 
-    this._cameraX = this._playerWorldX - centerX;
+    const _viewZoom = Math.max(0.05, Number(this._camZoom) || 1);
+    this._cameraX = this._playerWorldX - centerX - 150 + 150 / _viewZoom;
     this._updateEditorPlaytestCameraY(quantizedDelta);
     this._cameraX += this._level.cameraOffsetX || 0;
     this._cameraY += this._level.cameraOffsetY || 0;
+    {
+        const _editorCameraY = this._cameraY;
+        this._cameraY = -_editorCameraY;
+        try {
+            this._applyStaticCameraState?.();
+        } finally {
+            this._cameraY = -this._cameraY;
+        }
+    }
     this._cameraXRef._v = this._cameraX;
-
-    this._level.additiveContainer.x = -this._cameraX;
-    this._level.additiveContainer.y = -this._cameraY;
-    this._level.container.x = -this._cameraX;
-    this._level.container.y = -this._cameraY;
-    this._level.topContainer.x = -this._cameraX;
-    this._level.topContainer.y = -this._cameraY;
+    {
+        const _editorCameraY = this._cameraY;
+        this._cameraY = -_editorCameraY;
+        try {
+            this._applyCameraViewTransform?.();
+        } finally {
+            this._cameraY = _editorCameraY;
+        }
+    }
 
     this._level.stepGroundAnimation(deltaTime / 1000);
     this._level.applyColorChannels(this._colorManager);
     this._bg.setTint(this._colorManager.getHex(fs));
     this._level.setGroundColor(this._colorManager.getHex(gs));
-    this._level.updateVisibility(this._cameraX);
+    const _cullZoom = Math.max(0.05, Number(this._camZoom) || 1);
+    const _cullViewW = screenWidth / _cullZoom;
+    this._level.updateVisibility(this._cameraX + screenWidth / 2 - _cullViewW / 2, _cullViewW);
     this._level.applyEnterEffects(this._cameraX);
     this._level.updateObjectDebugIds();
     window.BeastAnim.update(this, deltaTime);
