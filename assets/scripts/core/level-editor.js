@@ -10522,6 +10522,47 @@ class LevelEditor {
         ];
       case 3024:
         return [num("Effect ID", 51)];
+      case 3017:
+        return [
+          num("Enter Channel", 344),
+          num("Effect ID", 225),
+          num("Mode 0B/1Enter/2Exit", 217),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Move Dist", 218, { decimal: true, signed: true }),
+          num("Move Angle", 231, { decimal: true, signed: true }),
+          bool("XY Mode", 241),
+          num("Move X", 237, { decimal: true, signed: true }),
+          num("Move Y", 239, { decimal: true, signed: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Easing", 242),
+          num("Ease Rate", 243, { decimal: true })
+        ];
+      case 3018:
+        return [
+          num("Enter Channel", 344),
+          num("Effect ID", 225),
+          num("Mode 0B/1Enter/2Exit", 217),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Rotation", 270, { decimal: true, signed: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Easing", 242),
+          num("Ease Rate", 243, { decimal: true })
+        ];
+      case 3019:
+        return [
+          num("Enter Channel", 344),
+          num("Effect ID", 225),
+          num("Mode 0B/1Enter/2Exit", 217),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Scale X", 233, { decimal: true }),
+          num("Scale Y", 235, { decimal: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Easing", 242),
+          num("Ease Rate", 243, { decimal: true })
+        ];
       case 3020:
         return [
           num("Enter Channel", 344),
@@ -10582,7 +10623,7 @@ class LevelEditor {
       1914: "Static Camera", 1916: "Offset Trigger", 1931: "End Trigger", 1935: "Time Warp Trigger",
       2015: "Camera Rotate", 2016: "Camera Guide", 2062: "Edge Trigger", 2067: "Scale Trigger",
       2069: "Force Block 01", 2900: "Game Rotate", 2999: "Setup MG", 3006: "Area Move",
-      3010: "Area Tint", 3020: "Enter Fade", 3021: "Enter Tint", 3023: "Enter Stop", 3024: "Area Stop", 3600: "End Trigger",
+      3010: "Area Tint", 3017: "Enter Move", 3018: "Enter Rotate", 3019: "Enter Scale", 3020: "Enter Fade", 3021: "Enter Tint", 3023: "Enter Stop", 3024: "Area Stop", 3600: "End Trigger",
       3645: "Force Block 02", 3662: "Link Visible"
     };
     return names[id] || `Trigger ${id}`;

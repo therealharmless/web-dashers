@@ -3232,7 +3232,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 3020 || levelObj.id === 3021 || levelObj.id === 3023) {
+    if (levelObj.id === 3017 || levelObj.id === 3018 || levelObj.id === 3019 || levelObj.id === 3020 || levelObj.id === 3021 || levelObj.id === 3023) {
       const _raw = levelObj._raw || {};
       const rawStr = (key, fallback = "0") => String(_raw[key] ?? _raw[String(key)] ?? fallback);
       const rawNum = (key, fallback = 0) => {
@@ -3264,7 +3264,15 @@ window.LevelObject = class LevelObject {
         tint: rawNum(265, 0),
         hsvMode: rawStr(278) === "1",
         mainOnly: rawStr(65) === "1",
-        detailOnly: rawStr(66) === "1"
+        detailOnly: rawStr(66) === "1",
+        distance: rawNum(218, 0) * 2,
+        angle: rawNum(231, 0),
+        xyMode: rawStr(241) === "1",
+        moveX: rawNum(237, 0) * 2,
+        moveY: rawNum(239, 0) * 2,
+        scaleX: rawNum(233, 1),
+        scaleY: rawNum(235, 1),
+        rotation: rawNum(270, 0)
       });
     }
 
@@ -9437,6 +9445,10 @@ window.LevelObject = class LevelObject {
             visMinSection.setAlpha(this._getGroupOpacityForSprite(visMinSection));
             if (visMinSection._eeEnterTinted) this._restoreEnterTint(visMinSection);
           if (visMinSection._eeAreaTinted) this._restoreAreaTint(visMinSection);
+            if (visMinSection._eeEnterRotated) visMinSection.rotation = visMinSection._eeEnterBaseRotation !== undefined ? visMinSection._eeEnterBaseRotation : (visMinSection._eeInitialRotationRad !== undefined ? visMinSection._eeInitialRotationRad : 0);
+            visMinSection._eeEnterRotated = false;
+            visMinSection._eeEnterBaseRotation = undefined;
+            visMinSection._eeEnterTransformed = false;
             continue;
           }
           visMinSection.x = visMinSection._eeWorldX + (visMinSection._eeVisOffX || 0);
@@ -9448,6 +9460,10 @@ window.LevelObject = class LevelObject {
           visMinSection.setAlpha(this._getGroupOpacityForSprite(visMinSection));
           if (visMinSection._eeEnterTinted) this._restoreEnterTint(visMinSection);
           if (visMinSection._eeAreaTinted) this._restoreAreaTint(visMinSection);
+          if (visMinSection._eeEnterRotated) visMinSection.rotation = visMinSection._eeEnterBaseRotation !== undefined ? visMinSection._eeEnterBaseRotation : (visMinSection._eeInitialRotationRad !== undefined ? visMinSection._eeInitialRotationRad : 0);
+          visMinSection._eeEnterRotated = false;
+          visMinSection._eeEnterBaseRotation = undefined;
+          visMinSection._eeEnterTransformed = false;
         }
       }
     }
@@ -9459,9 +9475,44 @@ window.LevelObject = class LevelObject {
     const pulse = spr._eePulseMult || 1;
     const gs = this._getGroupScaleForSprite(spr);
     spr._eeEffectMult = multiplier;
+    spr._eeEffectMultX = multiplier;
+    spr._eeEffectMultY = multiplier;
     const targetX = baseX * multiplier * pulse * gs.x;
     const targetY = baseY * multiplier * pulse * gs.y;
     if (spr.scaleX !== targetX || spr.scaleY !== targetY) spr.setScale(targetX, targetY);
+  }
+  _setEffectScaleXY(spr, multX, multY) {
+    const baseUniform = Number(spr._eeBaseScale);
+    const baseX = baseUniform > 0 ? baseUniform : (spr._eeObjScaleX ?? 1);
+    const baseY = baseUniform > 0 ? baseUniform : (spr._eeObjScaleY ?? 1);
+    const pulse = spr._eePulseMult || 1;
+    const gs = this._getGroupScaleForSprite(spr);
+    spr._eeEffectMult = multX === multY ? multX : 1;
+    spr._eeEffectMultX = multX;
+    spr._eeEffectMultY = multY;
+    const targetX = baseX * multX * pulse * gs.x;
+    const targetY = baseY * multY * pulse * gs.y;
+    if (spr.scaleX !== targetX || spr.scaleY !== targetY) spr.setScale(targetX, targetY);
+  }
+  _restoreEnterTransforms(spr) {
+    if (!spr) return;
+    if (!spr._beastManaged) {
+      const baseX = spr._eeWorldX + (spr._eeVisOffX || 0);
+      const baseY = spr._eeBaseY + (spr._eeVisOffY || 0);
+      if (spr.x !== baseX) spr.x = baseX;
+      if (spr.y !== baseY) spr.y = baseY;
+      if (!spr._eeAudioScale) this._setEffectScale(spr, 1);
+    } else {
+      spr._eeEffectOffsetX = 0;
+      spr._eeEffectOffsetY = 0;
+      spr._eeEffectScale = 1;
+    }
+    if (spr._eeEnterRotated) {
+      spr.rotation = spr._eeEnterBaseRotation !== undefined ? spr._eeEnterBaseRotation : (spr._eeInitialRotationRad !== undefined ? spr._eeInitialRotationRad : 0);
+    }
+    spr._eeEnterRotated = false;
+    spr._eeEnterBaseRotation = undefined;
+    spr._eeEnterTransformed = false;
   }
   _getGroupScaleForSprite(spr) {
     const groups = spr && spr._eeGroups;
@@ -9712,7 +9763,7 @@ window.LevelObject = class LevelObject {
         const _enterList = _enterCustom ? _enterCustom[_enterSide][_enterCh] : null;
         const _hasCustomEnter = !!(_enterList && _enterList.length);
         const _ignoreCustomEnter = !!effectSprite._eeDontEnter;
-        if (!effectSprite._eeActive && !effectSprite._eeEnterTinted && !_hasCustomEnter && effectSprite._eeWorldX >= calmMin && effectSprite._eeWorldX <= calmMax) continue;
+        if (!effectSprite._eeActive && !effectSprite._eeEnterTinted && !effectSprite._eeEnterTransformed && !_hasCustomEnter && effectSprite._eeWorldX >= calmMin && effectSprite._eeWorldX <= calmMax) continue;
         if (_0x8f9d56 && !_hasCustomEnter) {
           if (effectSprite._eeActive) {
             effectSprite._eeActive = false;
@@ -9730,6 +9781,7 @@ window.LevelObject = class LevelObject {
             effectSprite.setAlpha(this._getGroupOpacityForSprite(effectSprite));
           }
           if (effectSprite._eeEnterTinted) this._restoreEnterTint(effectSprite);
+          if (effectSprite._eeEnterTransformed || effectSprite._eeEnterRotated) this._restoreEnterTransforms(effectSprite);
           if (effectSprite._eeCustomAlphaPending) {
             effectSprite._eeCustomAlphaPending = false;
             effectSprite.setAlpha(this._getGroupOpacityForSprite(effectSprite));
@@ -9745,6 +9797,13 @@ window.LevelObject = class LevelObject {
         if (_hasCustomEnter) {
           let _customOpacity = 1;
           let _customTint = null;
+          let _customDx = 0;
+          let _customDy = 0;
+          let _customScaleX = 1;
+          let _customScaleY = 1;
+          let _customScaled = false;
+          let _customRotated = false;
+          let _customRotation = 1;
           if (!_ignoreCustomEnter) {
             const _edgeX = _enterSide === 1 ? _0x548004 : _0x29a51b;
             const _tDir = _enterSide === 1 ? -1 : 1;
@@ -9756,7 +9815,42 @@ window.LevelObject = class LevelObject {
               if (_dead !== 0 && _dead !== 1) _t = (_t - _dead) / (1 - _dead);
               if (!(_t < 1)) continue;
               if (_t < 0) _t = 0;
-              if (_eff.kind === 3020) {
+              if (_eff.kind === 3017) {
+                const _easeRate = _eff.easeRate > 0 ? _eff.easeRate : 2;
+                const _ek = 1 - Easing.sample(_eff.easeType || 0, _easeRate, _t);
+                if (_eff.xyMode) {
+                  const _mx = _tDir * (_eff.moveX || 0);
+                  const _my = _tDir * (_eff.moveY || 0);
+                  if (_mx !== 0 || _my !== 0) {
+                    _customDx += _ek * _mx;
+                    _customDy += _ek * _my;
+                  }
+                } else {
+                  const _dist = (_eff.distance || 0) * _ek;
+                  if (_dist !== 0) {
+                    const _rad = ((_eff.angle || 0) - 90) * Math.PI / 180;
+                    _customDx += Math.cos(_rad) * _dist;
+                    _customDy += Math.sin(_rad) * _dist;
+                  }
+                }
+              } else if (_eff.kind === 3018) {
+                const _rot = _eff.rotation || 0;
+                if (_rot !== 0) {
+                  const _easeRate = _eff.easeRate > 0 ? _eff.easeRate : 2;
+                  _customRotation += _rot * (1 - Easing.sample(_eff.easeType || 0, _easeRate, _t));
+                  _customRotated = true;
+                }
+              } else if (_eff.kind === 3019) {
+                const _a = Number.isFinite(_eff.scaleX) ? _eff.scaleX : 1;
+                const _b = Number.isFinite(_eff.scaleY) ? _eff.scaleY : 1;
+                if (_a !== 0 || _b !== 0) {
+                  const _easeRate = _eff.easeRate > 0 ? _eff.easeRate : 2;
+                  const _ek = 1 - Easing.sample(_eff.easeType || 0, _easeRate, _t);
+                  _customScaleX *= _ek * (_a - 1) + 1;
+                  _customScaleY *= _ek * (_b - 1) + 1;
+                  _customScaled = true;
+                }
+              } else if (_eff.kind === 3020) {
                 if (!effectSprite._eeDontFade) {
                   const _easeRate = _eff.easeRate > 0 ? _eff.easeRate : 2;
                   const _et = Easing.sample(_eff.easeType || 0, _easeRate, _t);
@@ -9787,8 +9881,41 @@ window.LevelObject = class LevelObject {
           if (effectSprite.alpha !== _finalCustomAlpha) effectSprite.alpha = _finalCustomAlpha;
           if (_customTint) this._applyEnterTint(effectSprite, _customTint, _enterColorManager);
           else if (effectSprite._eeEnterTinted) this._restoreEnterTint(effectSprite);
+          const _customScaleOutX = _customScaled ? _customScaleX : 1;
+          const _customScaleOutY = _customScaled ? _customScaleY : 1;
+          const _hasCustomTransform = _customDx !== 0 || _customDy !== 0 || _customScaleOutX !== 1 || _customScaleOutY !== 1 || _customRotated;
+          if (_hasCustomTransform) {
+            effectSprite._eeEnterTransformed = true;
+            if (effectSprite._beastManaged) {
+              effectSprite._eeEffectOffsetX = _customDx;
+              effectSprite._eeEffectOffsetY = _customDy;
+              effectSprite._eeEffectScale = _customScaleOutX;
+            } else {
+              const _baseSprX = effectSprite._eeWorldX + (effectSprite._eeVisOffX || 0);
+              const _baseSprY = effectSprite._eeBaseY + (effectSprite._eeVisOffY || 0);
+              const _targetSprX = _baseSprX + _customDx;
+              const _targetSprY = _baseSprY + _customDy;
+              if (effectSprite.x !== _targetSprX) effectSprite.x = _targetSprX;
+              if (effectSprite.y !== _targetSprY) effectSprite.y = _targetSprY;
+              if (!effectSprite._eeAudioScale) this._setEffectScaleXY(effectSprite, _customScaleOutX, _customScaleOutY);
+              if (_customRotated) {
+                if (!effectSprite._eeEnterRotated) {
+                  effectSprite._eeEnterBaseRotation = effectSprite.rotation || 0;
+                  effectSprite._eeEnterRotated = true;
+                }
+                effectSprite.rotation = effectSprite._eeEnterBaseRotation + _customRotation * Math.PI / 180;
+              } else if (effectSprite._eeEnterRotated) {
+                effectSprite.rotation = effectSprite._eeEnterBaseRotation !== undefined ? effectSprite._eeEnterBaseRotation : (effectSprite._eeInitialRotationRad !== undefined ? effectSprite._eeInitialRotationRad : 0);
+                effectSprite._eeEnterRotated = false;
+                effectSprite._eeEnterBaseRotation = undefined;
+              }
+            }
+          } else if (effectSprite._eeEnterTransformed || effectSprite._eeEnterRotated) {
+            this._restoreEnterTransforms(effectSprite);
+          }
           continue;
         }
+        if (effectSprite._eeEnterTransformed || effectSprite._eeEnterRotated) this._restoreEnterTransforms(effectSprite);
         if (effectSprite._eeCustomAlphaPending) {
           effectSprite._eeCustomAlphaPending = false;
           effectSprite.setAlpha(this._getGroupOpacityForSprite(effectSprite));
@@ -9924,8 +10051,9 @@ window.LevelObject = class LevelObject {
       if (Number.isFinite(_worldX) && (_worldX < _minVisibleX || _worldX > _maxVisibleX)) continue;
       if (spr._eePulseMult === _pulse) continue;
       spr._eePulseMult = _pulse;
-      const effect = spr._eeEffectMult ?? 1;
-      spr.setScale((spr._eeObjScaleX ?? 1) * effect * _pulse, (spr._eeObjScaleY ?? 1) * effect * _pulse);
+      const effectX = spr._eeEffectMultX ?? spr._eeEffectMult ?? 1;
+      const effectY = spr._eeEffectMultY ?? spr._eeEffectMult ?? 1;
+      spr.setScale((spr._eeObjScaleX ?? 1) * effectX * _pulse, (spr._eeObjScaleY ?? 1) * effectY * _pulse);
     }
     const _now = Date.now();
     const _clickMult = window.orbClickScale || 2.0;
