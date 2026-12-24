@@ -188,6 +188,76 @@ async function teleport(page, x, waitMs = 900) {
   await page.waitForTimeout(waitMs);
 }
 
+async function openTriggerPopup(page, id, group = null) {
+  return page.evaluate(({ id, group }) => {
+    const gs = window._gameScene;
+    const ed = gs._levelEditor;
+    const rawObjs = window.levelObjects || [];
+    const obj = rawObjs.find(o => {
+      if (!o || String(o.id) !== String(id) || !o._raw) return false;
+      if (!group) return true;
+      return String(o._raw[57] ?? o._raw["57"] ?? "").split(".").includes(String(group));
+    });
+    if (!obj) return { error: "object not found" };
+    ed._openEditorGeneralTriggerOptionsPopup(obj);
+    const popup = gs._editorObjectOptionsPopup;
+    if (!popup) return { error: "popup missing" };
+    const labels = [];
+    const walk = (item, ox, oy) => {
+      if (!item) return;
+      const nx = ox + (Number(item.x) || 0);
+      const ny = oy + (Number(item.y) || 0);
+      if (typeof item.text === "string" && item.text) {
+        labels.push({ text: item.text, x: nx, y: ny, width: Number(item.width) || 0, height: Number(item.height) || 0 });
+      }
+      if (Array.isArray(item.list)) for (const child of item.list) walk(child, nx, ny);
+    };
+    walk(popup, 0, 0);
+    const sw = typeof screenWidth === "number" ? screenWidth : 1138;
+    const sh = typeof screenHeight === "number" ? screenHeight : 640;
+    const canvas = document.querySelector("canvas");
+    const rect = canvas.getBoundingClientRect();
+    const toClient = (gx, gy) => ({
+      x: rect.left + (gx * rect.width) / sw,
+      y: rect.top + (gy * rect.height) / sh
+    });
+    const titleLabel = labels.find(l => ["Area Tint", "Enter Tint", "Edit Area Tint"].includes(l.text));
+    const useHsv = labels.find(l => l.text === "Use HSV");
+    const hsv = labels.find(l => l.text === "HSV");
+    const allInside = labels.every(l => l.x >= 0 && l.y >= 0 && l.x <= sw && l.y <= sh);
+    return {
+      title: titleLabel?.text || "",
+      labels: labels.map(l => l.text),
+      allInside,
+      useHsvPoint: useHsv ? toClient(useHsv.x + Math.min(useHsv.width, 160) / 2, useHsv.y) : null,
+      hsvPoint: hsv ? toClient(hsv.x, hsv.y + 56) : null
+    };
+  }, { id, group });
+}
+
+async function replacePopupText(page, point, text) {
+  if (!point) return false;
+  await page.mouse.click(point.x, point.y);
+  await page.waitForTimeout(80);
+  for (let i = 0; i < 24; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.type(text, { delay: 10 });
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  return true;
+}
+
+async function takePopupScreenshot(page, file) {
+  await page.evaluate(() => {
+    const canvas = document.getElementById("wd-fx-canvas");
+    if (canvas) canvas.style.visibility = "hidden";
+  });
+  await page.screenshot({ path: file });
+  await page.evaluate(() => {
+    const canvas = document.getElementById("wd-fx-canvas");
+    if (canvas) canvas.style.visibility = "";
+  });
+}
+
 async function runRealChecks(page, mode, shotsDir) {
   const raw = decodeLevelFile();
   const real = encodeLevelRaw(mode === "editor" ? stripStartPositions(raw) : raw);
@@ -539,6 +609,178 @@ async function runSyntheticChecks(page, mode, shotsDir) {
       live.afterEnterTint.active === 0.5 && live.afterEnterTint.parsed === 0.5 &&
       live.afterEditRot === -15 && live.afterAreaBool.parsed === true && live.afterAreaBool.active === true,
       JSON.stringify(live));
+
+    await page.evaluate(() => {
+      const gs = window._gameScene;
+      if (!gs._editorPlaytestPaused) gs._levelEditor._toggleEditorPlaytestPause();
+    });
+    await page.waitForTimeout(100);
+
+    const popup3010 = await openTriggerPopup(page, 3010);
+    check(`[${mode}] Area Tint popup shows Use HSV and HSV text field`,
+      popup3010.title === "Area Tint" && popup3010.labels?.includes("Use HSV") && popup3010.labels?.includes("HSV") &&
+      popup3010.labels?.includes("OK") && popup3010.allInside && !!popup3010.useHsvPoint && !!popup3010.hsvPoint,
+      JSON.stringify(popup3010));
+    if (shotsDir) await takePopupScreenshot(page, path.join(shotsDir, `popup_3010_${mode}.png`));
+    await replacePopupText(page, popup3010.hsvPoint, "30a0.5a0.75a1a0");
+    const typed3010 = await page.evaluate(() => {
+      const lv = window._gameScene._level;
+      const raw = (window.levelObjects || []).find(o => o && String(o.id) === "3010");
+      const parsed = lv._areaTriggers.find(t => t.kind === 3010 && t.targetGroup === 488);
+      const active = lv._activeAreaEffects.find(e => e.kind === 3010 && e.targetGroup === 488);
+      return { raw49: raw?._raw?.[49] ?? raw?._raw?.["49"], parsed: parsed?.hsv, active: active?.hsv };
+    });
+    check(`[${mode}] typing in Area Tint HSV field updates raw, parsed and active HSV`,
+      typed3010.raw49 === "30a0.5a0.75a1a0" && typed3010.parsed?.h === 30 && typed3010.parsed?.s === 0.5 && typed3010.parsed?.v === 0.75 && typed3010.parsed?.sAdd === true && typed3010.parsed?.vAdd === false &&
+      typed3010.active?.h === 30 && typed3010.active?.s === 0.5 && typed3010.active?.v === 0.75 && typed3010.active?.sAdd === true,
+      JSON.stringify(typed3010));
+    await page.mouse.click(popup3010.useHsvPoint.x, popup3010.useHsvPoint.y);
+    await page.waitForTimeout(80);
+    const off3010 = await page.evaluate(() => {
+      const lv = window._gameScene._level;
+      const raw = (window.levelObjects || []).find(o => o && String(o.id) === "3010");
+      return {
+        raw278: raw?._raw?.[278] ?? raw?._raw?.["278"],
+        raw49: raw?._raw?.[49] ?? raw?._raw?.["49"],
+        parsedMode: lv._areaTriggers.find(t => t.kind === 3010 && t.targetGroup === 488)?.hsvMode,
+        activeMode: lv._activeAreaEffects.find(e => e.kind === 3010 && e.targetGroup === 488)?.hsvMode
+      };
+    });
+    await page.mouse.click(popup3010.useHsvPoint.x, popup3010.useHsvPoint.y);
+    await page.waitForTimeout(80);
+    const on3010 = await page.evaluate(() => {
+      const lv = window._gameScene._level;
+      const raw = (window.levelObjects || []).find(o => o && String(o.id) === "3010");
+      return {
+        raw278: raw?._raw?.[278] ?? raw?._raw?.["278"],
+        raw49: raw?._raw?.[49] ?? raw?._raw?.["49"],
+        parsedMode: lv._areaTriggers.find(t => t.kind === 3010 && t.targetGroup === 488)?.hsvMode,
+        activeMode: lv._activeAreaEffects.find(e => e.kind === 3010 && e.targetGroup === 488)?.hsvMode,
+        parsedH: lv._areaTriggers.find(t => t.kind === 3010 && t.targetGroup === 488)?.hsv?.h,
+        activeH: lv._activeAreaEffects.find(e => e.kind === 3010 && e.targetGroup === 488)?.hsv?.h
+      };
+    });
+    check(`[${mode}] Area Tint Use HSV toggle updates raw, parsed and active mode`,
+      off3010.raw278 === "0" && off3010.parsedMode === false && off3010.activeMode === false && off3010.raw49 === "30a0.5a0.75a1a0" &&
+      on3010.raw278 === "1" && on3010.parsedMode === true && on3010.activeMode === true && on3010.parsedH === 30 && on3010.activeH === 30,
+      JSON.stringify({ off3010, on3010 }));
+    await page.evaluate(() => window._gameScene._levelEditor._closeEditorObjectOptionsPopup());
+
+    const popup3021 = await openTriggerPopup(page, 3021);
+    check(`[${mode}] Enter Tint popup shows Use HSV and HSV text field`,
+      popup3021.title === "Enter Tint" && popup3021.labels?.includes("Use HSV") && popup3021.labels?.includes("HSV") &&
+      popup3021.labels?.includes("OK") && popup3021.allInside && !!popup3021.useHsvPoint && !!popup3021.hsvPoint,
+      JSON.stringify(popup3021));
+    if (shotsDir) await takePopupScreenshot(page, path.join(shotsDir, `popup_3021_${mode}.png`));
+    await replacePopupText(page, popup3021.hsvPoint, "240a1a0.5a0a1");
+    const typed3021 = await page.evaluate(() => {
+      const lv = window._gameScene._level;
+      const raw = (window.levelObjects || []).find(o => o && String(o.id) === "3021");
+      const parsed = lv._customEnterTriggers.find(t => t.kind === 3021);
+      let active = null;
+      for (const side of lv._customEnterEffects || []) {
+        for (const list of side || []) {
+          if (Array.isArray(list)) active = active || list.find(t => t && t.kind === 3021);
+        }
+      }
+      return { raw49: raw?._raw?.[49] ?? raw?._raw?.["49"], parsed: parsed?.hsv, active: active?.hsv };
+    });
+    check(`[${mode}] typing in Enter Tint HSV field updates raw, parsed and active HSV`,
+      typed3021.raw49 === "240a1a0.5a0a1" && typed3021.parsed?.h === 240 && typed3021.parsed?.s === 1 && typed3021.parsed?.v === 0.5 && typed3021.parsed?.sAdd === false && typed3021.parsed?.vAdd === true &&
+      typed3021.active?.h === 240 && typed3021.active?.v === 0.5 && typed3021.active?.vAdd === true,
+      JSON.stringify(typed3021));
+    await page.mouse.click(popup3021.useHsvPoint.x, popup3021.useHsvPoint.y);
+    await page.waitForTimeout(80);
+    const off3021 = await page.evaluate(() => {
+      const raw = (window.levelObjects || []).find(o => o && String(o.id) === "3021");
+      return {
+        raw278: raw?._raw?.[278] ?? raw?._raw?.["278"],
+        parsedMode: window._gameScene._level._customEnterTriggers.find(t => t.kind === 3021)?.hsvMode
+      };
+    });
+    await page.mouse.click(popup3021.useHsvPoint.x, popup3021.useHsvPoint.y);
+    await page.waitForTimeout(80);
+    const on3021 = await page.evaluate(() => {
+      const raw = (window.levelObjects || []).find(o => o && String(o.id) === "3021");
+      const parsed = window._gameScene._level._customEnterTriggers.find(t => t.kind === 3021);
+      return {
+        raw278: raw?._raw?.[278] ?? raw?._raw?.["278"],
+        raw49: raw?._raw?.[49] ?? raw?._raw?.["49"],
+        parsedMode: parsed?.hsvMode,
+        parsedH: parsed?.hsv?.h
+      };
+    });
+    check(`[${mode}] Enter Tint Use HSV toggle updates raw and parsed mode`,
+      off3021.raw278 === "0" && off3021.parsedMode === false &&
+      on3021.raw278 === "1" && on3021.parsedMode === true && on3021.raw49 === "240a1a0.5a0a1" && on3021.parsedH === 240,
+      JSON.stringify({ off3021, on3021 }));
+    await page.evaluate(() => window._gameScene._levelEditor._closeEditorObjectOptionsPopup());
+
+    const popup3015 = await openTriggerPopup(page, 3015);
+    check(`[${mode}] Edit Area Tint popup shows Use HSV and HSV text field`,
+      popup3015.title === "Edit Area Tint" && popup3015.labels?.includes("Use HSV") && popup3015.labels?.includes("HSV") &&
+      popup3015.labels?.includes("OK") && popup3015.allInside && !!popup3015.useHsvPoint && !!popup3015.hsvPoint,
+      JSON.stringify(popup3015));
+    if (shotsDir) await takePopupScreenshot(page, path.join(shotsDir, `popup_3015_${mode}.png`));
+    await replacePopupText(page, popup3015.hsvPoint, "180a0.25a0.5a0a1");
+    const typed3015 = await page.evaluate(() => {
+      const lv = window._gameScene._level;
+      const raw = (window.levelObjects || []).find(o => o && String(o.id) === "3015");
+      const parsed = lv._areaTriggers.find(t => t.kind === 3015);
+      return { raw49: raw?._raw?.[49] ?? raw?._raw?.["49"], hsv: parsed?.fields?.hsv, mode: parsed?.fields?.hsvMode };
+    });
+    check(`[${mode}] typing in Edit Area Tint HSV field updates raw and parsed HSV`,
+      typed3015.raw49 === "180a0.25a0.5a0a1" && typed3015.hsv?.h === 180 && typed3015.hsv?.s === 0.25 && typed3015.hsv?.v === 0.5 && typed3015.hsv?.sAdd === false && typed3015.hsv?.vAdd === true && typed3015.mode === true,
+      JSON.stringify(typed3015));
+    await page.mouse.click(popup3015.useHsvPoint.x, popup3015.useHsvPoint.y);
+    await page.waitForTimeout(80);
+    const off3015 = await page.evaluate(() => {
+      const parsed = window._gameScene._level._areaTriggers.find(t => t.kind === 3015);
+      return { mode: parsed?.fields?.hsvMode };
+    });
+    await page.mouse.click(popup3015.useHsvPoint.x, popup3015.useHsvPoint.y);
+    await page.waitForTimeout(80);
+    const on3015 = await page.evaluate(() => {
+      const parsed = window._gameScene._level._areaTriggers.find(t => t.kind === 3015);
+      return { mode: parsed?.fields?.hsvMode, h: parsed?.fields?.hsv?.h };
+    });
+    check(`[${mode}] Edit Area Tint Use HSV toggle updates parsed mode`,
+      off3015.mode === false && on3015.mode === true && on3015.h === 180,
+      JSON.stringify({ off3015, on3015 }));
+    await page.evaluate(() => window._gameScene._levelEditor._closeEditorObjectOptionsPopup());
+
+    const hsvHelpers = await page.evaluate(() => {
+      const gs = window._gameScene;
+      const lv = gs._level;
+      const ed = gs._levelEditor;
+      const raw = (window.levelObjects || []).find(o => o && String(o.id) === "3010");
+      const before = raw?._raw?.[49] ?? raw?._raw?.["49"];
+      const invalid = ed._setEditorTriggerHsvText(raw, "not-hsv");
+      const afterInvalid = raw?._raw?.[49] ?? raw?._raw?.["49"];
+      delete raw?._raw?.[49];
+      delete raw?._raw?.["49"];
+      ed._setEditorTriggerBool(raw, 278, false);
+      ed._setEditorTriggerBool(raw, 278, true);
+      const parsed = lv._areaTriggers.find(t => t.kind === 3010 && t.targetGroup === 488);
+      const active = lv._activeAreaEffects.find(e => e.kind === 3010 && e.targetGroup === 488);
+      return {
+        invalid, before, afterInvalid,
+        raw49: raw?._raw?.[49] ?? raw?._raw?.["49"],
+        parsedMode: parsed?.hsvMode, activeMode: active?.hsvMode,
+        parsedHsv: parsed?.hsv, activeHsv: active?.hsv
+      };
+    });
+    check(`[${mode}] HSV field rejects bad text and Use HSV fills a default HSV value`,
+      hsvHelpers.invalid === false && hsvHelpers.afterInvalid === hsvHelpers.before &&
+      hsvHelpers.raw49 === "0a1a1a0a0" && hsvHelpers.parsedMode === true && hsvHelpers.activeMode === true &&
+      hsvHelpers.parsedHsv?.h === 0 && hsvHelpers.parsedHsv?.s === 1 && hsvHelpers.parsedHsv?.v === 1 &&
+      hsvHelpers.activeHsv?.h === 0 && hsvHelpers.activeHsv?.s === 1 && hsvHelpers.activeHsv?.v === 1,
+      JSON.stringify(hsvHelpers));
+    await page.evaluate(() => {
+      const gs = window._gameScene;
+      if (gs._editorPlaytestPaused) gs._levelEditor._toggleEditorPlaytestPause();
+    });
+    await page.waitForTimeout(100);
   }
 
   await teleport(page, 37100, 600);

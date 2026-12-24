@@ -24,6 +24,8 @@ function _editorEncodeTextObjectString(value) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+const EDITOR_DEFAULT_HSV_TEXT = "0a1a1a0a0";
+
 class LevelEditor {
   constructor(gameScene) {
     this.gameScene = gameScene;
@@ -7259,6 +7261,77 @@ class LevelEditor {
   }
 
 
+  _getEditorTriggerHsvText(saveObj) {
+    const raw = saveObj?._raw || {};
+    const value = raw[49] ?? raw["49"];
+    return value === undefined || value === null ? EDITOR_DEFAULT_HSV_TEXT : String(value);
+  }
+
+
+  _parseEditorHsvText(value) {
+    if (value === undefined || value === null) return null;
+    const parts = String(value).trim().toLowerCase().split("a").map(part => part.trim());
+    if (parts.length !== 5) return null;
+    const numberPattern = /^-?(?:\d+\.?\d*|\.\d+)$/;
+    if (!parts.every((part, index) => index >= 3 ? /^[01]$/.test(part) : numberPattern.test(part))) return null;
+    const hValue = parseFloat(parts[0]);
+    const sValue = parseFloat(parts[1]);
+    const vValue = parseFloat(parts[2]);
+    if (![hValue, sValue, vValue].every(Number.isFinite)) return null;
+    const hue = ((hValue % 360) + 360) % 360;
+    const saturation = Math.max(0, Math.min(1, sValue));
+    const brightness = Math.max(0, Math.min(1, vValue));
+    const sAdd = parts[3] === "1";
+    const vAdd = parts[4] === "1";
+    const format = (number) => String(Number(number.toFixed(4)));
+    const text = `${format(hue)}a${format(saturation)}a${format(brightness)}a${sAdd ? "1" : "0"}a${vAdd ? "1" : "0"}`;
+    const hsv = typeof parseChannelHsv === "function"
+      ? parseChannelHsv(text)
+      : { h: hue, s: saturation, v: brightness, sAdd, vAdd };
+    return { text, hsv };
+  }
+
+
+  _setEditorTriggerHsvText(saveObj, value) {
+    if (!saveObj) return false;
+    const parsed = this._parseEditorHsvText(value);
+    if (!parsed) return false;
+    saveObj._raw = saveObj._raw || {};
+    saveObj._raw[49] = parsed.text;
+    saveObj._raw["49"] = parsed.text;
+    const linkedId = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : window.editorSelectedObject;
+    const triggerId = parseInt(saveObj.id ?? 0, 10);
+    const applyHsv = (list, isEditArea) => {
+      if (!Array.isArray(list)) return;
+      for (const trigger of list) {
+        if (!trigger || trigger.uid !== linkedId) continue;
+        if (isEditArea) {
+          trigger.fields ||= {};
+          trigger.fields.hsv = { ...parsed.hsv };
+        } else {
+          trigger.hsv = { ...parsed.hsv };
+        }
+      }
+    };
+    if (triggerId === 3010 || triggerId === 3015) {
+      applyHsv(this._level?._areaTriggers, triggerId === 3015);
+      if (triggerId === 3010) applyHsv(this._level?._activeAreaEffects, false);
+    } else if (triggerId === 3021) {
+      applyHsv(this._level?._customEnterTriggers, false);
+      const active = this._level?._customEnterEffects;
+      if (Array.isArray(active)) {
+        for (const side of active) {
+          if (!Array.isArray(side)) continue;
+          for (const list of side) applyHsv(list, false);
+        }
+      }
+    }
+    this._level?.updateTriggerEditorVisuals?.();
+    this._recordEditorHistory();
+    return true;
+  }
+
+
   _setEditorTriggerBool(saveObj, key, enabled) {
     if (!saveObj) return;
     const rawKey = String(key);
@@ -7266,6 +7339,17 @@ class LevelEditor {
     saveObj._raw = saveObj._raw || {};
     saveObj._raw[key] = boolValue;
     saveObj._raw[rawKey] = boolValue;
+    const triggerId = parseInt(saveObj.id ?? 0, 10);
+    let ensuredHsv = null;
+    if (rawKey === "278" && enabled && [3010, 3015, 3021].includes(triggerId)) {
+      let parsed = this._parseEditorHsvText(saveObj._raw[49] ?? saveObj._raw["49"]);
+      if (!parsed) {
+        parsed = this._parseEditorHsvText(EDITOR_DEFAULT_HSV_TEXT);
+        saveObj._raw[49] = parsed.text;
+        saveObj._raw["49"] = parsed.text;
+      }
+      ensuredHsv = parsed.hsv;
+    }
     const linkedId = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : window.editorSelectedObject;
     const updateList = (list) => {
       if (!Array.isArray(list)) return;
@@ -7306,7 +7390,17 @@ class LevelEditor {
         else if (rawKey === "287") setField("relative");
         else if (rawKey === "276") setField("inbound");
         else if (rawKey === "283") setField("twoDir");
-        else if (rawKey === "278") setField("hsvMode");
+        else if (rawKey === "278") {
+          setField("hsvMode");
+          if (enabled && ensuredHsv) {
+            if (isEdit) {
+              trigger.fields ||= {};
+              trigger.fields.hsv = { ...ensuredHsv };
+            } else {
+              trigger.hsv = { ...ensuredHsv };
+            }
+          }
+        }
         else if (rawKey === "65") setField("mainOnly");
         else if (rawKey === "66") setField("detailOnly");
         else if (rawKey === "255" && isEdit) trigger.useEid = !!enabled;
@@ -9452,6 +9546,87 @@ class LevelEditor {
   }
 
 
+  _makeEditorTriggerTextInput(inner, focusedInputs, { x, y, label, getValue, setValue, width = 190, maxLength = 32 }) {
+    const sw = screenWidth;
+    const sh = screenHeight;
+    const labelText = this.add.bitmapText(x, y - 56, "goldFont", label, 27).setOrigin(0.5);
+    inner.add(labelText);
+    const inputW = width;
+    const inputH = 58;
+    const bg = this.add.graphics();
+    const text = this.add.bitmapText(x, y, "bigFont", "", 22).setOrigin(0.5).setTint(0xffffff);
+    const hit = this.add.rectangle(x, y, inputW, inputH + 4, 0xffffff, 0.001).setOrigin(0.5).setInteractive();
+    inner.add([bg, text, hit]);
+    let focused = false;
+    let valueText = String(getValue() ?? "");
+    let beforeFocus = valueText;
+    const render = () => {
+      bg.clear();
+      bg.fillStyle(0x000000, 0.43);
+      bg.fillRoundedRect(x - inputW / 2, y - inputH / 2, inputW, inputH, 10);
+      if (!focused) valueText = String(getValue() ?? "");
+      const shown = `${focused ? valueText : String(getValue() ?? "")}${focused ? "|" : ""}`;
+      text.setText(shown);
+      text.setScale(1);
+      const maxTextW = inputW - 18;
+      if (text.width > maxTextW && text.width > 0) text.setScale(maxTextW / text.width);
+    };
+    const blurAllInputs = (commitValue = false) => focusedInputs.forEach(input => input.blur(commitValue));
+    const commit = () => {
+      if (setValue(valueText) === false) valueText = String(getValue() ?? "");
+      render();
+    };
+    const blur = (commitValue = false) => {
+      if (!focused) return;
+      if (commitValue) commit();
+      focused = false;
+      if (!focusedInputs.some(input => input !== entry && input.focused())) this._editorTextInputFocused = false;
+      render();
+    };
+    const cancel = () => {
+      if (!focused) return;
+      valueText = beforeFocus;
+      focused = false;
+      if (!focusedInputs.some(input => input !== entry && input.focused())) this._editorTextInputFocused = false;
+      render();
+    };
+    const focus = (pointer) => {
+      blurAllInputs(true);
+      valueText = String(getValue() ?? "");
+      beforeFocus = valueText;
+      focused = true;
+      this._editorTextInputFocused = true;
+      render();
+      pointer?.event?.preventDefault?.();
+      pointer?.event?.stopPropagation?.();
+    };
+    const isInside = (pointer) => Math.abs(pointer.x - (sw / 2 + x)) <= inputW / 2 && Math.abs(pointer.y - (sh / 2 + 6 + y)) <= (inputH + 4) / 2;
+    hit.on("pointerdown", focus);
+    const entry = {
+      focused: () => focused,
+      blur,
+      cancel,
+      isInside,
+      handleKey: (event) => {
+        if (!focused) return false;
+        if (event.key === "Enter") blur(true);
+        else if (event.key === "Backspace") { valueText = valueText.slice(0, -1); render(); }
+        else if (event.ctrlKey || event.metaKey || event.altKey) return true;
+        else if (event.key.length === 1 && valueText.length < maxLength && /^[0-9aA.\- ]$/.test(event.key)) {
+          valueText += event.key;
+          render();
+        }
+        else if (event.key.length !== 1) return false;
+        return true;
+      },
+      render
+    };
+    focusedInputs.push(entry);
+    render();
+    return entry;
+  }
+
+
   _makeEditorTriggerToggleRow(inner, x, y, label, getChecked, onToggle) {
     const row = this.add.container(x, y);
     const check = this.add.image(0, 0, "GJ_GameSheet03", "GJ_checkOff_001.png").setScale(0.82).setInteractive();
@@ -10449,6 +10624,7 @@ class LevelEditor {
     const has = (key) => raw[key] !== undefined || raw[String(key)] !== undefined;
     const num = (label, key, opts = {}) => ({ label, key, kind: "number", ...opts });
     const bool = (label, key) => ({ label, key, kind: "bool" });
+    const text = (label, key) => ({ label, key, kind: "text" });
     const id = parseInt(saveObj?.id ?? 0, 10);
     switch (id) {
       case 1006:
@@ -10717,6 +10893,7 @@ class LevelEditor {
           num("Deadzone", 282, { decimal: true }),
           num("Tint", 265, { decimal: true }),
           bool("Use HSV", 278),
+          text("HSV", 49),
           num("Easing", 30),
           num("Ease Rate", 85, { decimal: true })
         ];
@@ -10732,6 +10909,8 @@ class LevelEditor {
           num("Deadzone", 282, { decimal: true }),
           num("Color Channel", 260),
           num("Tint", 265, { decimal: true }),
+          bool("Use HSV", 278),
+          text("HSV", 49),
           bool("Main Only", 65),
           bool("Detail Only", 66)
         ];
@@ -10741,7 +10920,7 @@ class LevelEditor {
         return [
           num("Enter Channel", 344),
           num("Effect ID", 225),
-          num("Mode 0B/1Enter/2Exit", 217),
+          num("Mode 0/1/2", 217),
           num("Length", 222, { decimal: true }),
           num("Offset", 220, { decimal: true, signed: true }),
           num("Move Dist", 218, { decimal: true, signed: true }),
@@ -10757,7 +10936,7 @@ class LevelEditor {
         return [
           num("Enter Channel", 344),
           num("Effect ID", 225),
-          num("Mode 0B/1Enter/2Exit", 217),
+          num("Mode 0/1/2", 217),
           num("Length", 222, { decimal: true }),
           num("Offset", 220, { decimal: true, signed: true }),
           num("Rotation", 270, { decimal: true, signed: true }),
@@ -10769,7 +10948,7 @@ class LevelEditor {
         return [
           num("Enter Channel", 344),
           num("Effect ID", 225),
-          num("Mode 0B/1Enter/2Exit", 217),
+          num("Mode 0/1/2", 217),
           num("Length", 222, { decimal: true }),
           num("Offset", 220, { decimal: true, signed: true }),
           num("Scale X", 233, { decimal: true }),
@@ -10782,7 +10961,7 @@ class LevelEditor {
         return [
           num("Enter Channel", 344),
           num("Effect ID", 225),
-          num("Mode 0B/1Enter/2Exit", 217),
+          num("Mode 0/1/2", 217),
           num("Length", 222, { decimal: true }),
           num("Offset", 220, { decimal: true, signed: true }),
           num("Opacity", 35, { decimal: true }),
@@ -10794,11 +10973,13 @@ class LevelEditor {
         return [
           num("Enter Channel", 344),
           num("Effect ID", 225),
-          num("Mode 0B/1Enter/2Exit", 217),
+          num("Mode 0/1/2", 217),
           num("Length", 222, { decimal: true }),
           num("Offset", 220, { decimal: true, signed: true }),
           num("Color Channel", 260),
           num("Tint", 265, { decimal: true }),
+          bool("Use HSV", 278),
+          text("HSV", 49),
           num("Deadzone", 282, { decimal: true }),
           num("Easing", 242),
           num("Ease Rate", 243, { decimal: true }),
@@ -10808,7 +10989,7 @@ class LevelEditor {
       case 3023:
         return [
           num("Enter Channel", 344),
-          num("Mode 0B/1Enter/2Exit", 217),
+          num("Mode 0/1/2", 217),
           num("Effect ID", 225)
         ];
       case 3029:
@@ -10849,12 +11030,12 @@ class LevelEditor {
     if (!saveObj) return;
     this._closeEditorObjectOptionsPopup();
 
-    const fields = this._getEditorGeneralTriggerFields(saveObj);
-    const columns = fields.length ? Math.min(4, fields.length) : 1;
-    const rows = Math.max(1, Math.ceil(fields.length / columns));
     const sw = screenWidth;
     const sh = screenHeight;
-    const panelW = 980;
+    const fields = this._getEditorGeneralTriggerFields(saveObj);
+    const columns = fields.length > 12 ? 5 : fields.length ? Math.min(4, fields.length) : 1;
+    const rows = Math.max(1, Math.ceil(fields.length / columns));
+    const panelW = columns >= 5 ? Math.min(1120, sw - 8) : 980;
     const panelH = rows * 125 + 235;
     const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
     this._editorObjectOptionsPopup = root;
@@ -10901,7 +11082,7 @@ class LevelEditor {
         spawnToggle.refresh();
       });
 
-    const columnXs = columns === 1 ? [0] : columns === 2 ? [-235, 235] : columns === 3 ? [-300, 0, 300] : [-345, -115, 115, 345];
+    const columnXs = columns === 1 ? [0] : columns === 2 ? [-235, 235] : columns === 3 ? [-300, 0, 300] : columns === 4 ? [-345, -115, 115, 345] : [-448, -224, 0, 224, 448];
     const startY = -(panelH / 2) + 165;
     fields.forEach((spec, index) => {
       const col = index % columns;
@@ -10917,6 +11098,19 @@ class LevelEditor {
             this._setEditorTriggerBool(saveObj, spec.key, !this._getEditorTriggerBool(saveObj, spec.key));
           }
         );
+        return;
+      }
+      if (spec.kind === "text") {
+        this._makeEditorTriggerTextInput(inner, focusedInputs, {
+          x, y, label: spec.label,
+          getValue: () => spec.key === 49
+            ? this._getEditorTriggerHsvText(saveObj)
+            : String(saveObj?._raw?.[spec.key] ?? saveObj?._raw?.[String(spec.key)] ?? ""),
+          setValue: (value) => spec.key === 49
+            ? this._setEditorTriggerHsvText(saveObj, value)
+            : false,
+          maxLength: 32
+        });
         return;
       }
       const decimal = !!spec.decimal;
@@ -12283,6 +12477,9 @@ LevelEditor.methodNames = [
   "_getEditorTriggerTargetGroup",
   "_setEditorTriggerTargetGroup",
   "_getEditorTriggerBool",
+  "_getEditorTriggerHsvText",
+  "_parseEditorHsvText",
+  "_setEditorTriggerHsvText",
   "_setEditorTriggerBool",
   "_getEditorMoveTriggerOffset",
   "_setEditorMoveTriggerOffset",
@@ -12347,6 +12544,7 @@ LevelEditor.methodNames = [
   "_setEditorItemCompareFalseGroup",
   "_getNextFreeEditorItemId",
   "_makeEditorTriggerStepperInput",
+  "_makeEditorTriggerTextInput",
   "_makeEditorTriggerChoiceInput",
   "_makeEditorTriggerToggleRow",
   "_syncEditorItemTrigger",
