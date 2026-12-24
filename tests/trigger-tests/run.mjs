@@ -1659,6 +1659,183 @@ async function runKeyframeCameraGuideTransformChecks(page, mode, shotsDir) {
   }
 }
 
+function fullKeyframePoseCheck(pose) {
+  if (!pose || !pose.kf || !pose.sc || !pose.center) return { posOk: false, scaleOk: false, expectedX: null, expectedY: null };
+  const expectedX = pose.sc.sx * pose.kf.scaleX;
+  const expectedY = pose.sc.sy * pose.kf.scaleY;
+  const predDx = pose.init.map(p => pose.kf.dx + (p.x + pose.kf.dx - pose.center.cx) * (pose.sc.sx - 1));
+  const predDy = pose.init.map(p => pose.kf.dy + (p.baseY + pose.kf.dy - pose.center.cy) * (pose.sc.sy - 1));
+  const posOk = pose.offsets.length === pose.init.length && pose.offsets.every((o, i) =>
+    Math.abs(o.dx - predDx[i]) < 0.05 && Math.abs(o.dy - predDy[i]) < 0.05);
+  const scaleOk = pose.offsets.length === pose.init.length && pose.offsets.every(o => {
+    const em = Number.isFinite(o.em) && o.em > 0 ? o.em : 1;
+    return Math.abs(o.rx - expectedX * em) < 0.01 && Math.abs(o.ry - expectedY * em) < 0.01;
+  });
+  return { posOk, scaleOk, expectedX, expectedY };
+}
+
+async function runFullLevelKeyframeChecks(page, mode, shotsDir) {
+  const raw = decodeLevelFile();
+  const real = encodeLevelRaw(mode === "editor" ? stripStartPositions(raw) : raw);
+  await launchLevel(page, real, mode);
+
+  await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const sprites = lv._getUniqueGroupSprites(514).filter(s => s && s.active);
+    window.__kfFullInit = sprites.map(s => ({
+      x: s._eeInitialWorldX !== undefined ? s._eeInitialWorldX : (s._origWorldX ?? s._eeWorldX),
+      baseY: s._eeInitialBaseY !== undefined ? s._eeInitialBaseY : (s._origBaseY ?? s._eeBaseY),
+      scaleX: s._eeInitialScaleX !== undefined ? s._eeInitialScaleX : s.scaleX,
+      scaleY: s._eeInitialScaleY !== undefined ? s._eeInitialScaleY : s.scaleY
+    }));
+  });
+
+  const run = await page.evaluate(({ mode }) => {
+    const gs = window._gameScene;
+    const lv = gs._level;
+    const init = window.__kfFullInit || [];
+    const loop = gs.game.loop;
+    loop.stop();
+    window.speedHack = 1;
+    const startX = gs._playerWorldX;
+    const startY = gs._state?.y;
+    const spriteCount = lv._getUniqueGroupSprites(514).filter(s => s && s.active).length;
+    const endTrigger = (lv._endTriggers || []).find(t => Math.abs(t.x - 43706) < 1) || null;
+    const readPose = () => {
+      const anim = (lv._activeKeyframeAnimations || []).find(a => a && a.animationGroup === 518) || null;
+      if (!anim) return null;
+      const kf = lv._groupKeyframeTransforms?.["514"] || null;
+      const sc = lv._groupScales?.["514"] || null;
+      const center = lv._getGroupCenter(514);
+      const sprites = lv._getUniqueGroupSprites(514).filter(s => s && s.active);
+      return {
+        elapsed: anim.elapsed,
+        done: !!anim.done,
+        total: anim.timeline?.totalDuration,
+        target: anim.targetGroup,
+        animGroup: anim.animationGroup,
+        points: anim.timeline?.points?.length,
+        kf: kf ? { dx: kf.dx, dy: kf.dy, scaleX: kf.scaleX, scaleY: kf.scaleY } : null,
+        sc: sc ? { sx: sc.sx, sy: sc.sy } : null,
+        center: center ? { cx: center.cx, cy: center.cy } : null,
+        init,
+        spriteCount: sprites.length,
+        offsets: sprites.map((s, i) => ({
+          dx: (s._eeWorldX ?? 0) - (init[i]?.x ?? 0),
+          dy: (s._eeBaseY ?? 0) - (init[i]?.baseY ?? 0),
+          rx: s.scaleX / (init[i]?.scaleX || 1),
+          ry: s.scaleY / (init[i]?.scaleY || 1),
+          em: Number.isFinite(s._eeEffectMult) ? s._eeEffectMult : 1,
+          alpha: s.alpha
+        }))
+      };
+    };
+    const out = {
+      startX, startY, spriteCount, initCount: init.length,
+      endTrigger: endTrigger ? { x: endTrigger.x, y: endTrigger.y } : null,
+      steps: 0, animStart: null, midPose: null, midX: null, endPose: null, endX: null,
+      laterStatic: null, laterZoom: null, died: false, diedBeforeAnim: false, stop: null
+    };
+    try {
+      for (let i = 0; i < 1400; i++) {
+        const x0 = gs._playerWorldX;
+        const st = gs._state || {};
+        const animNow = (lv._activeKeyframeAnimations || []).some(a => a && a.animationGroup === 518);
+        const nearSpawn = x0 >= 30700 && x0 <= 31200 && !animNow;
+        if (nearSpawn) {
+          st.y = 1230;
+          st.lastY = 1230;
+          st.yVelocity = 0;
+        }
+        const deltaMs = nearSpawn || (x0 > 30700 && x0 < 31400) ? 1000 / 60 : 250;
+        gs.update(performance.now(), deltaMs);
+        out.steps = i + 1;
+        const x = gs._playerWorldX;
+        const anim = (lv._activeKeyframeAnimations || []).find(a => a && a.animationGroup === 518) || null;
+        if (st.isDead) {
+          out.died = true;
+          if (!out.animStart) out.diedBeforeAnim = true;
+        }
+        if (anim && !out.animStart) {
+          out.animStart = {
+            step: i, x, y: st.y, elapsed: anim.elapsed, total: anim.timeline?.totalDuration,
+            target: anim.targetGroup, animGroup: anim.animationGroup, points: anim.timeline?.points?.length,
+            spawnHits: lv._touchSpawnTriggerActivated?.size || 0,
+            animCount: (lv._activeKeyframeAnimations || []).length
+          };
+        }
+        if (anim && !anim.done && anim.elapsed > 1.0 && !out.midPose) {
+          out.midPose = readPose();
+          out.midX = x;
+        }
+        if (anim && anim.done && !out.endPose) {
+          out.endPose = readPose();
+          out.endX = x;
+        }
+        if (!out.laterStatic && gs._camStaticY && gs._camStaticY.groupId === 338) {
+          out.laterStatic = { step: i, x, groupId: gs._camStaticY.groupId };
+        }
+        const zoomNow = gs._camZoomTween ? gs._camZoomTween.to : gs._camZoom;
+        if (!out.laterZoom && x > 37400 && Math.abs(zoomNow - 0.7) < 0.011) {
+          out.laterZoom = { step: i, x, zoom: zoomNow, tween: !!gs._camZoomTween };
+        }
+        if (gs._levelWon || lv.endLevelRequested || st.isDead || (mode === "editor" && !gs._editorPlaytestActive && i > 2)) {
+          out.stop = { step: i, x, y: st.y, won: !!gs._levelWon, endReq: !!lv.endLevelRequested, dead: !!st.isDead, playtest: !!gs._editorPlaytestActive };
+          break;
+        }
+      }
+    } finally {
+      try {
+        if (mode === "normal" && (gs._levelWon || lv.endLevelRequested)) gs._restartLevel();
+      } catch (err) {}
+      loop.wake();
+      if (typeof loop.resetDelta === "function") loop.resetDelta();
+    }
+    return out;
+  }, { mode });
+
+  const midCheck = fullKeyframePoseCheck(run.midPose);
+  const endCheck = fullKeyframePoseCheck(run.endPose);
+  check(`[${mode}] full-level keyframe run starts at the level start and fires real Spawn 1268`,
+    run.startX < 500 && Math.abs((run.startY ?? 0) - 30) < 5 && run.spriteCount === 12 && run.initCount === 12 &&
+    !!run.endTrigger && Math.abs(run.endTrigger.x - 43706) < 1 &&
+    !!run.animStart && run.animStart.spawnHits > 0 && run.animStart.target === 514 && run.animStart.animGroup === 518 &&
+    run.animStart.points === 10 && Math.abs(run.animStart.total - 4.5) < 1e-6 && run.animStart.elapsed < 0.1 &&
+    run.animStart.animCount === 1 && run.animStart.x > 30000 && Math.abs(run.animStart.x - 31110) <= 60 &&
+    run.animStart.y > 1150 && run.animStart.step > 100 && !run.diedBeforeAnim,
+    JSON.stringify({ startX: run.startX, startY: run.startY, spriteCount: run.spriteCount, endTrigger: run.endTrigger, animStart: run.animStart, diedBeforeAnim: run.diedBeforeAnim }));
+
+  check(`[${mode}] full-level keyframe run plays the keyframe mid-motion while the player moves forward`,
+    !!run.midPose && run.midPose.done === false && run.midPose.elapsed > 0.9 && run.midPose.elapsed < 3 &&
+    run.midX > run.animStart.x + 500 && !!run.midPose.kf && Math.hypot(run.midPose.kf.dx, run.midPose.kf.dy) > 2 &&
+    !!run.midPose.sc && Math.abs(run.midPose.sc.sx - 1) > 0.05 && run.midPose.spriteCount === 12 &&
+    midCheck.posOk && midCheck.scaleOk,
+    JSON.stringify({ midX: run.midX, animStartX: run.animStart?.x, elapsed: run.midPose?.elapsed, kf: run.midPose?.kf, sc: run.midPose?.sc, enterScaled: run.midPose?.offsets?.filter(o => Math.abs(o.em - 1) > 0.01).map(o => o.em), ...midCheck }));
+
+  check(`[${mode}] full-level keyframe run finishes the real 4.5 s animation at keyframe 9`,
+    !!run.endPose && run.endPose.done === true && run.endPose.elapsed >= 4.49 && Math.abs(run.endPose.total - 4.5) < 1e-6 &&
+    !!run.endPose.kf && Math.abs(run.endPose.kf.dx - 392.8) < 0.5 && Math.abs(run.endPose.kf.dy - 119.366) < 0.5 &&
+    !!run.endPose.sc && Math.abs(run.endPose.sc.sx - 0.2) < 0.01 && Math.abs(run.endPose.sc.sy - 0.2) < 0.01 &&
+    run.endPose.spriteCount === 12 && endCheck.posOk && endCheck.scaleOk && Math.abs(endCheck.expectedX - 0.2) < 0.01 &&
+    run.endX > run.animStart.x + 2000 && run.endPose.offsets.every(o => o.alpha < 0.05),
+    JSON.stringify({ endX: run.endX, animStartX: run.animStart?.x, elapsed: run.endPose?.elapsed, kf: run.endPose?.kf, sc: run.endPose?.sc, alpha: run.endPose?.offsets?.map(o => o.alpha), ...endCheck }));
+
+  check(`[${mode}] full-level keyframe run still fires real later camera triggers`,
+    !!run.laterStatic && run.laterStatic.x > run.endX && Math.abs(run.laterStatic.x - 35550) < 400 &&
+    !!run.laterZoom && run.laterZoom.x > run.endX && Math.abs(run.laterZoom.x - 37470) < 400 && run.laterZoom.zoom === 0.7,
+    JSON.stringify({ laterStatic: run.laterStatic, laterZoom: run.laterZoom, endX: run.endX }));
+
+  const stoppedAtEnd = !!run.stop && run.stop.x >= 43700 && run.stop.x <= 43900 && !run.died && !run.stop.dead;
+  const endModeOk = mode === "normal"
+    ? run.stop?.won === true && run.stop?.endReq === true
+    : run.stop?.playtest === false;
+  check(`[${mode}] full-level keyframe run reaches the real End trigger 3600 and ends the level`,
+    stoppedAtEnd && endModeOk && !!run.endTrigger && Math.abs(run.endTrigger.x - 43706) < 1 && run.endPose?.done === true,
+    JSON.stringify({ stop: run.stop, endTrigger: run.endTrigger, died: run.died, steps: run.steps }));
+
+  if (shotsDir) await page.screenshot({ path: path.join(shotsDir, `full_level_${mode}.png`) });
+}
+
 async function runSyntheticChecks(page, mode, shotsDir) {
   const synthetic = encodeLevelRaw(buildSyntheticRaw(decodeLevelFile()));
   await launchLevel(page, synthetic, mode);
@@ -2149,6 +2326,9 @@ async function main() {
       await runKeyframeContactChecks(page, mode, shotsDir);
       await runKeyframeCameraGuideChecks(page, mode, shotsDir);
       await runKeyframeCameraGuideTransformChecks(page, mode, shotsDir);
+    }
+    for (const mode of ["normal", "editor"]) {
+      await runFullLevelKeyframeChecks(page, mode, shotsDir);
     }
   } catch (err) {
     check("test runner", false, String(err && err.stack || err));

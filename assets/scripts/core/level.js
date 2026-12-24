@@ -6586,8 +6586,8 @@ window.LevelObject = class LevelObject {
         spr.y = finalY + visY;
         if (spin) spr.rotation = (spr._eeInitialRotationRad !== undefined ? spr._eeInitialRotationRad : 0) + rotAdd;
         if (spr._eeInitialScaleX === undefined) {
-          spr._eeInitialScaleX = spr.scaleX;
-          spr._eeInitialScaleY = spr.scaleY;
+          spr._eeInitialScaleX = Number(spr._eeBaseScale) > 0 ? Number(spr._eeBaseScale) : (spr._eeObjScaleX ?? spr._eeBaseScaleX ?? spr.scaleX);
+          spr._eeInitialScaleY = Number(spr._eeBaseScale) > 0 ? Number(spr._eeBaseScale) : (spr._eeObjScaleY ?? spr._eeBaseScaleY ?? spr.scaleY);
         }
         if (scaleX !== 1 || scaleY !== 1 || spr.scaleX !== spr._eeInitialScaleX || spr.scaleY !== spr._eeInitialScaleY) {
           const nextScaleX = spr._eeInitialScaleX * scaleX;
