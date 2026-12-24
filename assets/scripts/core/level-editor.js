@@ -3783,6 +3783,12 @@ class LevelEditor {
   _closeEditorObjectOptionsPopup() {
     this._editorTextInputFocused = false;
 
+    if (this._editorKeyframeTimelineTimer) {
+        this._editorKeyframeTimelineTimer.remove(false);
+        this._editorKeyframeTimelineTimer = null;
+    }
+    this._editorKeyframeTimelinePanel = null;
+
     if (this._editorObjectOptionsKeyHandler) {
         window.removeEventListener("keydown", this._editorObjectOptionsKeyHandler);
         this._editorObjectOptionsKeyHandler = null;
@@ -11102,6 +11108,504 @@ class LevelEditor {
   }
 
 
+  _setEditorKeyframeRaw(saveObj, key, value) {
+    if (!saveObj) return;
+    saveObj._raw = saveObj._raw || {};
+    const text = String(value);
+    saveObj._raw[key] = text;
+    saveObj._raw[String(key)] = text;
+    if (String(key) === "57") saveObj.groups = text;
+  }
+
+  _syncEditorKeyframePointParsed(saveObj, point = null) {
+    const lv = this._level;
+    if (!lv || !saveObj) return null;
+    const uid = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : null;
+    if (uid === null) return null;
+    let parsed = point || (lv._keyframePoints || []).find(p => p && p.uid === uid) || null;
+    if (!parsed) return null;
+    const raw = saveObj._raw || {};
+    const rawGet = (key, fallback = "0") => String(raw[key] ?? raw[String(key)] ?? fallback);
+    const rawNum = (key, fallback = 0) => { const n = parseFloat(rawGet(key, String(fallback))); return Number.isFinite(n) ? n : fallback; };
+    const rawInt = (key, fallback = 0) => { const n = parseInt(rawGet(key, String(fallback)), 10); return Number.isFinite(n) ? n : fallback; };
+    const xRaw = rawNum(2, Number(saveObj.x) || 0);
+    const yRaw = rawNum(3, Number(saveObj.y) || 0);
+    const uniform = (() => { const value = parseFloat(rawGet(32, "")); return Number.isFinite(value) && value !== 0 ? value : 1; })();
+    const readScale = (key) => { const value = parseFloat(rawGet(key, "")); return Number.isFinite(value) && value !== 0 ? value : null; };
+    const sxRaw = readScale(128) ?? uniform;
+    const syRaw = readScale(129) ?? uniform;
+    const flipX = saveObj.flipX || rawGet(4) === "1";
+    const flipY = saveObj.flipY || rawGet(5) === "1";
+    const easingRate = rawNum(85, 2);
+    const groupsRaw = [rawGet(33, ""), rawGet(57, "")].join(".");
+    const groups = [...new Set(groupsRaw.split(".").map(v => parseInt(v, 10)).filter(v => Number.isFinite(v) && v > 0))];
+    Object.assign(parsed, {
+      uid,
+      x: xRaw * 2,
+      y: yRaw * 2,
+      baseY: 460 - yRaw * 2,
+      groupId: Math.max(0, rawInt(51, 0)),
+      animId: rawInt(373, 0),
+      orderIndex: rawInt(374, 0),
+      duration: Math.max(0, rawNum(10, 0)),
+      easingType: rawInt(30, 0),
+      easingRate: easingRate > 0 ? easingRate : 2,
+      refOnly: rawGet(375) === "1",
+      closeLoop: rawGet(376) === "1",
+      prox: rawGet(377) === "1",
+      curve: rawGet(378) === "1",
+      timeMode: Math.max(0, Math.min(2, rawInt(379, 0))),
+      previewArt: rawGet(380) === "1",
+      x360: rawInt(537, 0),
+      cwCcw: rawInt(536, 0),
+      spawnGroup: Math.max(0, rawInt(71, 0)),
+      spawnDelay: Math.max(0, rawNum(557, 0)),
+      rotation: rawNum(6, Number(saveObj.rot) || 0),
+      scaleX: sxRaw * (flipX ? -1 : 1),
+      scaleY: syRaw * (flipY ? -1 : 1),
+      spawnTriggered: rawGet(62) === "1",
+      groups
+    });
+    return parsed;
+  }
+
+  _getEditorKeyframeTimelineData(saveObj) {
+    const lv = this._level;
+    const raw = saveObj?._raw || {};
+    const animationGroup = parseInt(raw[76] ?? raw["76"] ?? 0, 10) || 0;
+    const trig = (lv?._keyframeTriggers || []).find(t => t && t.uid === saveObj._eeObjectId) || null;
+    const run = animationGroup > 0 && lv?._getKeyframeAnimationRuns ? lv._getKeyframeAnimationRuns(animationGroup)[0] : null;
+    const points = (run?.points || []).slice();
+    return { animationGroup, trig, points };
+  }
+
+  _keyframeTimelineGetState() {
+    const state = this._editorKeyframeTimelinePanel;
+    if (!state) return null;
+    const data = this._getEditorKeyframeTimelineData(state.saveObj);
+    return {
+      title: "Keyframe Timeline",
+      animationGroup: state.animationGroup,
+      pointCount: data.points.length,
+      selectedIndex: state.selectedIndex,
+      page: state.page,
+      time: state.time,
+      totalDuration: state.totalDuration,
+      playing: !!state.playing,
+      previewSampleCount: state.previewSampleCount || 0,
+      help: state.helpText || "",
+      points: data.points.map(p => ({
+        uid: p.uid, orderIndex: p.orderIndex, animId: p.animId, groupId: p.groupId,
+        x: p.x, baseY: p.baseY, duration: p.duration, curve: !!p.curve, refOnly: !!p.refOnly
+      }))
+    };
+  }
+
+  _keyframeTimelineSelect(index) {
+    const state = this._editorKeyframeTimelinePanel;
+    if (!state) return false;
+    const count = this._getEditorKeyframeTimelineData(state.saveObj).points.length;
+    if (!count) return false;
+    state.selectedIndex = Math.max(0, Math.min(count - 1, parseInt(index, 10) || 0));
+    state.page = Math.floor(state.selectedIndex / 10);
+    state.refresh();
+    return true;
+  }
+
+  _keyframeTimelineSetTime(time) {
+    const state = this._editorKeyframeTimelinePanel;
+    if (!state) return false;
+    const total = Math.max(0, Number(state.totalDuration) || 0);
+    const parsed = Number(time);
+    state.time = total > 0 ? Math.max(0, Math.min(total, Number.isFinite(parsed) ? parsed : 0)) : 0;
+    state.refresh();
+    return true;
+  }
+
+  _keyframeTimelineTogglePlay() {
+    const state = this._editorKeyframeTimelinePanel;
+    if (!state) return false;
+    state.playing = !state.playing;
+    state.refresh();
+    return state.playing;
+  }
+
+  _keyframeTimelineMove(delta) {
+    const state = this._editorKeyframeTimelinePanel;
+    if (!state) return false;
+    const data = this._getEditorKeyframeTimelineData(state.saveObj);
+    const points = data.points;
+    const cur = state.selectedIndex;
+    const next = cur + (parseInt(delta, 10) || 0);
+    if (next < 0 || next >= points.length || !points[cur] || !points[next]) return false;
+    const a = this._getEditorSaveObjectForObjectId(points[cur].uid);
+    const b = this._getEditorSaveObjectForObjectId(points[next].uid);
+    if (!a || !b) return false;
+    const aOrder = parseInt(a._raw?.[374] ?? a._raw?.["374"] ?? cur, 10) || 0;
+    const bOrder = parseInt(b._raw?.[374] ?? b._raw?.["374"] ?? next, 10) || 0;
+    this._setEditorKeyframeRaw(a, 374, bOrder);
+    this._setEditorKeyframeRaw(b, 374, aOrder);
+    this._syncEditorKeyframePointParsed(a, points[cur]);
+    this._syncEditorKeyframePointParsed(b, points[next]);
+    state.selectedIndex = next;
+    state.page = Math.floor(next / 10);
+    state.refresh();
+    this._recordEditorHistory();
+    return true;
+  }
+
+  _keyframeTimelineAutoGroup() {
+    const state = this._editorKeyframeTimelinePanel;
+    if (!state) return null;
+    const data = this._getEditorKeyframeTimelineData(state.saveObj);
+    const points = data.points;
+    if (!points.length) return { count: 0 };
+    const animId = Number.isFinite(Number(points[0].animId)) ? Number(points[0].animId) : 0;
+    const rawTrig = state.saveObj._raw || {};
+    const target = parseInt(rawTrig[51] ?? rawTrig["51"] ?? 0, 10) || points[0].groupId || 0;
+    const counts = [];
+    points.forEach((point, idx) => {
+      const saveObj = this._getEditorSaveObjectForObjectId(point.uid);
+      if (!saveObj) return;
+      this._setEditorKeyframeRaw(saveObj, 373, animId);
+      this._setEditorKeyframeRaw(saveObj, 374, idx);
+      if (target > 0) this._setEditorKeyframeRaw(saveObj, 51, target);
+      this._setEditorKeyframeRaw(saveObj, 57, idx === 0 ? String(data.animationGroup || "") : "");
+      this._setEditorKeyframeRaw(saveObj, 33, "");
+      this._syncEditorKeyframePointParsed(saveObj, point);
+      counts.push(idx);
+    });
+    (this._level?._keyframePoints || []).sort((a, b) => (Number(a.animId) - Number(b.animId)) || (Number(a.orderIndex) - Number(b.orderIndex)) || ((Number(a.uid) || 0) - (Number(b.uid) || 0)));
+    this._refreshEditorCollisionCaches();
+    this._recordEditorHistory();
+    state.refresh();
+    return { count: counts.length, animId, animationGroup: data.animationGroup, target };
+  }
+
+  _keyframeTimelineAddPoint() {
+    const state = this._editorKeyframeTimelinePanel;
+    if (!state) return false;
+    const data = this._getEditorKeyframeTimelineData(state.saveObj);
+    const points = data.points;
+    const animationGroup = data.animationGroup || 0;
+    const animId = points.length && Number.isFinite(Number(points[0].animId)) ? Number(points[0].animId) : 0;
+    const rawTrig = state.saveObj._raw || {};
+    const previewGroup = parseInt(rawTrig[51] ?? rawTrig["51"] ?? 0, 10) || points[0]?.groupId || 0;
+    let src = null;
+    const basePoint = points[Math.max(0, state.selectedIndex)] || points[0];
+    const baseSave = basePoint ? this._getEditorSaveObjectForObjectId(basePoint.uid) : null;
+    if (baseSave) {
+      src = JSON.parse(JSON.stringify(baseSave));
+    } else {
+      const tx = parseFloat(rawTrig[2] ?? state.saveObj.x ?? 0) || 0;
+      const ty = parseFloat(rawTrig[3] ?? state.saveObj.y ?? 0) || 0;
+      src = {
+        id: 3032, x: tx, y: ty, flipX: false, flipY: false, rot: 0, scale: 1, scaleX: 1, scaleY: 1,
+        zLayer: 0, zOrder: 0, editorLayer: 0, editorLayer2: 0, groups: "", color1: 0, color2: 0,
+        gameMode: 0, miniMode: 0, speed: 0, mirrored: 0, flipGravity: false,
+        _raw: { "1": "3032", "2": String(tx), "3": String(ty), "4": "0", "5": "0", "6": "0", "20": "0", "21": "0", "22": "0", "24": "0", "25": "0", "32": "1", "61": "0", "57": "", "373": String(animId), "374": "0", "51": String(previewGroup), "10": "0.5", "30": "1", "85": "2", "375": "0", "378": "0", "379": "1", "380": "1" }
+      };
+    }
+    delete src._eeObjectId;
+    src._raw = src._raw || {};
+    const raw = src._raw;
+    const oldX = parseFloat(raw[2] ?? raw["2"] ?? src.x ?? 0) || 0;
+    const oldY = parseFloat(raw[3] ?? raw["3"] ?? src.y ?? 0) || 0;
+    const nx = oldX + 100;
+    src.id = 3032;
+    src.x = nx;
+    src.y = oldY;
+    raw[2] = raw["2"] = String(nx);
+    raw[3] = raw["3"] = String(oldY);
+    raw[373] = raw["373"] = String(animId);
+    raw[374] = raw["374"] = String(points.length);
+    raw[57] = raw["57"] = "";
+    raw[33] = raw["33"] = "";
+    if (previewGroup > 0) raw[51] = raw["51"] = String(previewGroup);
+    raw[10] = raw["10"] = "0.5";
+    raw[30] = raw["30"] = "1";
+    raw[85] = raw["85"] = "2";
+    raw[375] = raw["375"] = "0";
+    raw[378] = raw["378"] = "0";
+    raw[379] = raw["379"] = "1";
+    raw[380] = raw["380"] = "1";
+    src.groups = "";
+    const newId = this._spawnClonedEditorSaveObject(src);
+    if (newId < 0) return false;
+    const newSave = this._getEditorSaveObjectForObjectId(newId);
+    if (points.length === 0 && newSave && animationGroup > 0) {
+      this._setEditorKeyframeRaw(newSave, 57, animationGroup);
+      this._syncEditorKeyframePointParsed(newSave);
+    }
+    const firstSave = points.length ? this._getEditorSaveObjectForObjectId(points[0].uid) : null;
+    if (firstSave && animationGroup > 0) {
+      const rawFirst = firstSave._raw || {};
+      if (!String(rawFirst[57] ?? rawFirst["57"] ?? "").split(".").includes(String(animationGroup))) {
+        this._setEditorKeyframeRaw(firstSave, 57, animationGroup);
+        this._syncEditorKeyframePointParsed(firstSave, points[0]);
+      }
+    }
+    state.selectedIndex = points.length;
+    state.page = Math.floor(state.selectedIndex / 10);
+    this._refreshEditorCollisionCaches();
+    this._applyEditorLayerFilter?.();
+    this._buildObjectGrid?.();
+    this._recordEditorHistory();
+    state.refresh();
+    return true;
+  }
+
+  _keyframeTimelineDeletePoint() {
+    const state = this._editorKeyframeTimelinePanel;
+    if (!state) return false;
+    const data = this._getEditorKeyframeTimelineData(state.saveObj);
+    const points = data.points;
+    if (points.length <= 1) return false;
+    const index = state.selectedIndex;
+    const point = points[index];
+    if (!point) return false;
+    const saveObj = this._getEditorSaveObjectForObjectId(point.uid);
+    const uid = Number.isInteger(saveObj?._eeObjectId) ? saveObj._eeObjectId : point.uid;
+    const saveIndex = this._getEditorSaveIndexForObjectId(uid);
+    const sprites = this._level?.objectSprites?.[uid] || [];
+    for (const spr of sprites) { if (spr && spr.destroy) spr.destroy(); }
+    if (Array.isArray(this._level?.objectSprites)) this._level.objectSprites[uid] = null;
+    if (Array.isArray(this._level?.objects)) this._level.objects = this._level.objects.filter(col => !col || col._eeObjectId !== uid);
+    if (Array.isArray(this._level?._keyframePoints)) this._level._keyframePoints = this._level._keyframePoints.filter(p => p && p.uid !== uid);
+    if (Array.isArray(window.levelObjects) && saveIndex >= 0) window.levelObjects[saveIndex] = null;
+    const remain = points.filter((_, i) => i !== index);
+    remain.forEach((p, i) => {
+      const s = this._getEditorSaveObjectForObjectId(p.uid);
+      if (!s) return;
+      this._setEditorKeyframeRaw(s, 374, i);
+      if (i === 0 && data.animationGroup > 0) {
+        this._setEditorKeyframeRaw(s, 57, data.animationGroup);
+        this._setEditorKeyframeRaw(s, 33, "");
+      }
+      this._syncEditorKeyframePointParsed(s, p);
+    });
+    state.selectedIndex = Math.min(index, remain.length - 1);
+    state.page = Math.floor(state.selectedIndex / 10);
+    this._refreshEditorCollisionCaches();
+    this._applyEditorLayerFilter?.();
+    this._buildObjectGrid?.();
+    this._recordEditorHistory();
+    state.refresh();
+    return true;
+  }
+
+  _openEditorKeyframeTimelinePanel(saveObj) {
+    if (!saveObj) return;
+    this._closeEditorObjectOptionsPopup();
+    const sw = screenWidth;
+    const sh = screenHeight;
+    const panelW = Math.min(1100, sw - 12);
+    const panelH = Math.min(620, sh - 12);
+    const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
+    this._editorObjectOptionsPopup = root;
+    const blocker = this.add.rectangle(0, 0, sw, sh, 0x000000, 0.45).setOrigin(0).setInteractive();
+    root.add(blocker);
+    const inner = this.add.container(sw / 2, sh / 2 + 6);
+    root.add(inner);
+    const corner = this.textures.exists("GJ_square01") ? this.textures.get("GJ_square01").source[0].width * 0.325 : 24;
+    inner.add(this._drawScale9(0, 0, panelW, panelH, "GJ_square01", corner, 0xffffff, 1));
+    inner.add(this.add.bitmapText(0, -(panelH / 2) + 34, "bigFont", "Keyframe Timeline", 32).setOrigin(0.5));
+    const state = {
+      saveObj,
+      animationGroup: 0,
+      selectedIndex: 0,
+      page: 0,
+      time: 0,
+      totalDuration: 0,
+      playing: false,
+      timeline: null,
+      refresh: () => {},
+      helpText: "Help: One point must hold the Animation Group in 57. All points need the same key 373. Order 374 sorts points. Ref Only points shape the path; the last point counts as the end. Curve needs at least 3 curve points. Use Auto Group to fix groups and order."
+    };
+    this._editorKeyframeTimelinePanel = state;
+    const helpText = this.add.text(-535, 198, state.helpText, {
+      fontFamily: "Helvetica, Arial, sans-serif", fontSize: "15px", color: "#ffffff", lineSpacing: 1, wordWrap: { width: 1070 }
+    });
+    inner.add(helpText);
+    const makeBtn = (x, y, w, text, callback) => {
+      const grp = this.add.container(x, y);
+      const bg = this.add.nineslice(0, 0, "GJ_button01", null, w, 52, 22, 22, 22, 22).setOrigin(0.5);
+      const label = this.add.bitmapText(-2, -2, "goldFont", text, 23).setOrigin(0.5);
+      const hit = this.add.zone(0, 0, w, 52).setInteractive();
+      grp.add([bg, label, hit]);
+      inner.add(grp);
+      this._makeCompositeBouncyButton(hit, [grp], 1, callback);
+      return { grp, label, hit };
+    };
+    const previewG = this.add.graphics();
+    inner.add(previewG);
+    const previewBox = { x: 20, y: -230, w: 530, h: 300 };
+    const rows = [];
+    const rowStartY = -215;
+    for (let i = 0; i < 10; i++) {
+      const y = rowStartY + i * 32;
+      const text = this.add.bitmapText(-528, y, "bigFont", "", 20).setOrigin(0, 0.5).setTint(0xffffff);
+      const hit = this.add.rectangle(-305, y, 450, 28, 0xffffff, 0.001).setOrigin(0.5).setInteractive();
+      inner.add([text, hit]);
+      hit.on("pointerdown", () => {
+        const idx = state.page * 10 + i;
+        this._keyframeTimelineSelect(idx);
+      });
+      rows.push({ text, hit });
+    }
+    const timeText = this.add.bitmapText(280, 78, "bigFont", "", 22).setOrigin(0.5);
+    const poseText = this.add.bitmapText(280, 132, "bigFont", "", 20).setOrigin(0.5);
+    inner.add([timeText, poseText]);
+    const trackX = 40, trackW = 480, trackY = 102;
+    const track = this.add.rectangle(trackX + trackW / 2, trackY, trackW, 20, 0x000000, 0.55).setOrigin(0.5).setInteractive();
+    inner.add(track);
+    const scrubKnob = this.add.rectangle(trackX, trackY, 16, 28, 0xffffff, 0.95).setOrigin(0.5);
+    inner.add(scrubKnob);
+    const setTimeFromPointer = (pointer) => {
+      const localX = pointer.x - sw / 2;
+      const frac = Math.max(0, Math.min(1, (localX - trackX) / trackW));
+      this._keyframeTimelineSetTime(frac * (state.totalDuration || 0));
+    };
+    track.on("pointerdown", pointer => { setTimeFromPointer(pointer); pointer?.event?.stopPropagation?.(); });
+    track.on("pointermove", pointer => { if (pointer.isDown) setTimeFromPointer(pointer); });
+    inner.add(this.add.bitmapText(-525, -248, "goldFont", "Points", 22).setOrigin(0, 0.5));
+    makeBtn(-470, 118, 92, "Up", () => { this._keyframeTimelineMove(-1); });
+    makeBtn(-370, 118, 92, "Down", () => { this._keyframeTimelineMove(1); });
+    makeBtn(-270, 118, 92, "Add", () => { this._keyframeTimelineAddPoint(); });
+    makeBtn(-170, 118, 92, "Del", () => { this._keyframeTimelineDeletePoint(); });
+    makeBtn(-440, 166, 150, "Auto Group", () => { this._keyframeTimelineAutoGroup(); });
+    makeBtn(-320, 166, 76, "Pg-", () => { state.page = Math.max(0, state.page - 1); state.refresh(); });
+    makeBtn(-235, 166, 76, "Pg+", () => {
+      const count = this._getEditorKeyframeTimelineData(state.saveObj).points.length;
+      state.page = Math.min(Math.max(0, Math.ceil(count / 10) - 1), state.page + 1);
+      state.refresh();
+    });
+    const playBtn = makeBtn(70, 166, 110, "Play", () => { this._keyframeTimelineTogglePlay(); });
+    makeBtn(188, 166, 96, "-0.5s", () => { this._keyframeTimelineSetTime(state.time - 0.5); });
+    makeBtn(296, 166, 96, "+0.5s", () => { this._keyframeTimelineSetTime(state.time + 0.5); });
+    makeBtn(420, 166, 130, "Start", () => { this._keyframeTimelineSetTime(0); });
+    const drawPreview = () => {
+      previewG.clear();
+      previewG.lineStyle(2, 0xffffff, 0.25);
+      previewG.strokeRect(previewBox.x, previewBox.y, previewBox.w, previewBox.h);
+      const pts = this._getEditorKeyframeTimelineData(state.saveObj).points;
+      if (!pts.length) return;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of pts) {
+        const px = Number(p.x) || 0, py = Number(p.baseY) || 0;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
+      const spanX = Math.max(1, maxX - minX), spanY = Math.max(1, maxY - minY);
+      const scale = Math.min((previewBox.w - 60) / spanX, (previewBox.h - 50) / spanY);
+      const cx = previewBox.x + previewBox.w / 2, cy = previewBox.y + previewBox.h / 2;
+      const midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
+      const map = (x, by) => ({ x: cx + (x - midX) * scale, y: cy - (by - midY) * scale });
+      const first = pts[0];
+      const timeline = state.timeline;
+      const total = timeline?.totalDuration || 0;
+      const sampleCount = 64;
+      const path = [];
+      for (let i = 0; i <= sampleCount; i++) {
+        const t = total > 0 ? total * i / sampleCount : 0;
+        const pose = timeline ? this._level._sampleKeyframeTimeline(timeline, t) : { dx: 0, dy: 0 };
+        const p = map((Number(first.x) || 0) + (pose.dx || 0), (Number(first.baseY) || 0) + (pose.dy || 0));
+        path.push(p);
+      }
+      state.previewSampleCount = path.length;
+      if (path.length > 1) {
+        previewG.lineStyle(3, 0x00ffff, 0.9);
+        previewG.beginPath();
+        previewG.moveTo(path[0].x, path[0].y);
+        for (let i = 1; i < path.length; i++) previewG.lineTo(path[i].x, path[i].y);
+        previewG.strokePath();
+      }
+      for (let i = 0; i < pts.length; i++) {
+        const p = map(Number(pts[i].x) || 0, Number(pts[i].baseY) || 0);
+        previewG.fillStyle(i === state.selectedIndex ? 0xffff00 : 0xffffff, 0.95);
+        previewG.fillCircle(p.x, p.y, i === state.selectedIndex ? 7 : 4);
+      }
+      if (timeline) {
+        const curPose = this._level._sampleKeyframeTimeline(timeline, state.time);
+        const cur = map((Number(first.x) || 0) + (curPose.dx || 0), (Number(first.baseY) || 0) + (curPose.dy || 0));
+        previewG.fillStyle(0xff0000, 1);
+        previewG.fillCircle(cur.x, cur.y, 7);
+      }
+    };
+    const refresh = () => {
+      if (this._editorKeyframeTimelinePanel !== state) return;
+      const data = this._getEditorKeyframeTimelineData(state.saveObj);
+      const points = data.points;
+      state.animationGroup = data.animationGroup;
+      state.points = points;
+      if (!points.length) state.selectedIndex = 0;
+      else state.selectedIndex = Math.max(0, Math.min(points.length - 1, state.selectedIndex));
+      state.page = Math.max(0, Math.floor(state.selectedIndex / 10));
+      const rawTrig = state.saveObj._raw || {};
+      const trig = data.trig || {
+        timeMod: parseFloat(rawTrig[520] ?? rawTrig["520"] ?? 0) || 0,
+        posXMod: parseFloat(rawTrig[521] ?? rawTrig["521"] ?? 0) || 0,
+        posYMod: parseFloat(rawTrig[545] ?? rawTrig["545"] ?? 0) || 0,
+        rotationMod: parseFloat(rawTrig[522] ?? rawTrig["522"] ?? 0) || 0,
+        scaleXMod: parseFloat(rawTrig[523] ?? rawTrig["523"] ?? 0) || 0,
+        scaleYMod: parseFloat(rawTrig[546] ?? rawTrig["546"] ?? 0) || 0
+      };
+      state.timeline = points.length ? this._level._buildKeyframeTimeline(points, trig) : null;
+      state.totalDuration = state.timeline?.totalDuration || 0;
+      state.time = state.totalDuration > 0 ? Math.max(0, Math.min(state.totalDuration, state.time)) : 0;
+      for (let i = 0; i < rows.length; i++) {
+        const idx = state.page * 10 + i;
+        const p = points[idx];
+        if (!p) { rows[i].text.setText(""); rows[i].hit.disableInteractive(); continue; }
+        rows[i].hit.setInteractive();
+        const rx = (Number(p.x) / 2).toFixed(0);
+        const ry = ((460 - Number(p.baseY)) / 2).toFixed(0);
+        const flags = `${p.refOnly ? " R" : ""}${p.curve ? " C" : ""}${p.closeLoop ? " L" : ""}`;
+        rows[i].text.setText(`${idx + 1}. o${p.orderIndex} (${rx},${ry}) ${p.duration}s${flags}`);
+        rows[i].text.setTint(idx === state.selectedIndex ? 0xffff00 : 0xffffff);
+      }
+      const pose = state.timeline && points.length ? this._level._sampleKeyframeTimeline(state.timeline, state.time) : null;
+      timeText.setText(`Time ${state.time.toFixed(2)} / ${state.totalDuration.toFixed(2)}s`);
+      poseText.setText(pose ? `dx ${pose.dx.toFixed(1)}  dy ${pose.dy.toFixed(1)}  rot ${(pose.rotationRad * 180 / Math.PI).toFixed(0)}  sx ${pose.scaleX.toFixed(2)}  sy ${pose.scaleY.toFixed(2)}` : "No points");
+      const frac = state.totalDuration > 0 ? state.time / state.totalDuration : 0;
+      scrubKnob.x = trackX + trackW * frac;
+      playBtn.label.setText(state.playing ? "Pause" : "Play");
+      drawPreview();
+    };
+    state.refresh = refresh;
+    if (this._editorKeyframeTimelineTimer) {
+      this._editorKeyframeTimelineTimer.remove(false);
+      this._editorKeyframeTimelineTimer = null;
+    }
+    this._editorKeyframeTimelineTimer = this.time.addEvent({
+      delay: 50,
+      loop: true,
+      callback: () => {
+        if (this._editorKeyframeTimelinePanel !== state || !state.playing) return;
+        const total = state.totalDuration || 0;
+        if (total <= 0) { state.playing = false; refresh(); return; }
+        state.time += 0.05;
+        if (state.time > total) state.time = state.time % total;
+        refresh();
+      }
+    });
+    this._editorObjectOptionsKeyHandler = (event) => {
+      if (!this._editorObjectOptionsPopup) return;
+      if (event.key === "Escape") {
+        this._closeEditorObjectOptionsPopup();
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        event.stopImmediatePropagation?.();
+      }
+    };
+    window.addEventListener("keydown", this._editorObjectOptionsKeyHandler);
+    this._makeEditorOkButton(inner, 0, (panelH / 2) - 38, "Close", () => this._closeEditorObjectOptionsPopup());
+    refresh();
+  }
+
+
   _openEditorGeneralTriggerOptionsPopup(saveObj) {
     if (!saveObj) return;
     this._closeEditorObjectOptionsPopup();
@@ -11228,6 +11732,18 @@ class LevelEditor {
     window.addEventListener("keydown", this._editorObjectOptionsKeyHandler);
 
     for (const input of focusedInputs) input.render?.();
+    if (parseInt(saveObj.id ?? 0, 10) === 3033) {
+      const tlGrp = this.add.container(-190, (panelH / 2) - 48);
+      const tlBg = this.add.nineslice(0, 0, "GJ_button01", null, 220, 58, 24, 24, 24, 24).setOrigin(0.5);
+      const tlLabel = this.add.bitmapText(-2, -2, "goldFont", "Timeline", 28).setOrigin(0.5);
+      const tlHit = this.add.zone(0, 0, 220, 58).setInteractive();
+      tlGrp.add([tlBg, tlLabel, tlHit]);
+      inner.add(tlGrp);
+      this._makeCompositeBouncyButton(tlHit, [tlGrp], 1, () => {
+        blurAll(true);
+        this._openEditorKeyframeTimelinePanel(saveObj);
+      });
+    }
     this._makeEditorOkButton(inner, 0, (panelH / 2) - 48, "OK", () => {
       blurAll(true);
       this._closeEditorObjectOptionsPopup();
@@ -12631,6 +13147,18 @@ LevelEditor.methodNames = [
   "_openEditorTextObjectOptionsPopup",
   "_getEditorTriggerRawNumber",
   "_setEditorTriggerRawNumber",
+  "_setEditorKeyframeRaw",
+  "_syncEditorKeyframePointParsed",
+  "_getEditorKeyframeTimelineData",
+  "_keyframeTimelineGetState",
+  "_keyframeTimelineSelect",
+  "_keyframeTimelineSetTime",
+  "_keyframeTimelineTogglePlay",
+  "_keyframeTimelineMove",
+  "_keyframeTimelineAutoGroup",
+  "_keyframeTimelineAddPoint",
+  "_keyframeTimelineDeletePoint",
+  "_openEditorKeyframeTimelinePanel",
   "_getEditorGeneralTriggerFields",
   "_getEditorGeneralTriggerTitle",
   "_openEditorGeneralTriggerOptionsPopup",

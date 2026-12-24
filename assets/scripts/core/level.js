@@ -4124,8 +4124,8 @@ window.LevelObject = class LevelObject {
         spawnGroup: Math.max(0, rawInt(71, 0)),
         spawnDelay: Math.max(0, rawNum(557, 0)),
         rotation: Number.isFinite(Number(levelObj.rot)) ? Number(levelObj.rot) : rawNum(6, 0),
-        scaleX: Number.isFinite(Number(levelObj.scaleX)) && Number(levelObj.scaleX) !== 0 ? Number(levelObj.scaleX) : 1,
-        scaleY: Number.isFinite(Number(levelObj.scaleY)) && Number(levelObj.scaleY) !== 0 ? Number(levelObj.scaleY) : 1
+        scaleX: (Number.isFinite(Number(levelObj.scaleX)) && Number(levelObj.scaleX) !== 0 ? Number(levelObj.scaleX) : 1) * (levelObj.flipX ? -1 : 1),
+        scaleY: (Number.isFinite(Number(levelObj.scaleY)) && Number(levelObj.scaleY) !== 0 ? Number(levelObj.scaleY) : 1) * (levelObj.flipY ? -1 : 1)
       });
     }
 
@@ -7781,21 +7781,98 @@ window.LevelObject = class LevelObject {
     return this._getKeyframePreviewGroup(list);
   }
 
-  _keyframeRotationDelta(fromPoint, toPoint, rotationMod) {
-    let base = (Number(toPoint?.rotation) || 0) - (Number(fromPoint?.rotation) || 0);
-    if (Math.abs(base) > 1e-9) {
-      if (Number(toPoint?.cwCcw) === 1) {
-        while (base < 0) base += 360;
-      } else if (Number(toPoint?.cwCcw) === 2) {
-        while (base > 0) base -= 360;
-      }
+  _buildNaturalCubicSpline(xs, ys) {
+    const n = xs.length;
+    if (n < 3 || ys.length !== n) return null;
+    const lower = new Array(n).fill(0), diag = new Array(n).fill(0), upper = new Array(n).fill(0), rhs = new Array(n).fill(0);
+    for (let i = 1; i < n - 1; i++) {
+      lower[i] = (xs[i] - xs[i - 1]) / 3;
+      diag[i] = (xs[i + 1] - xs[i - 1]) * 2 / 3;
+      upper[i] = (xs[i + 1] - xs[i]) / 3;
+      rhs[i] = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]) - (ys[i] - ys[i - 1]) / (xs[i] - xs[i - 1]);
     }
-    return base * rotationMod + (Number(toPoint?.x360) || 0) * 360;
+    diag[0] = 2; upper[0] = 0; rhs[0] = 0;
+    diag[n - 1] = 2; lower[n - 1] = 0; rhs[n - 1] = 0;
+    const saved = new Array(n);
+    for (let i = 0; i < n; i++) {
+      saved[i] = 1 / diag[i];
+      if (i > 0) lower[i] *= saved[i];
+      if (i + 1 < n) upper[i] *= saved[i];
+      diag[i] = 1;
+    }
+    for (let k = 0; k < n - 1; k++) {
+      const i = k + 1;
+      const f = -lower[i] / diag[k];
+      lower[i] = -f;
+      diag[i] = f * upper[k] + diag[i];
+    }
+    const yv = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) {
+      const sum = i > 0 ? lower[i] * yv[i - 1] : 0;
+      yv[i] = rhs[i] * saved[i] - sum;
+    }
+    const c = new Array(n).fill(0);
+    for (let i = n - 1; i >= 0; i--) {
+      const sum = i + 1 < n ? upper[i] * c[i + 1] : 0;
+      c[i] = (yv[i] - sum) / diag[i];
+    }
+    const b = new Array(n).fill(0), d = new Array(n).fill(0);
+    for (let i = 0; i < n - 1; i++) {
+      const h = xs[i + 1] - xs[i];
+      d[i] = (c[i + 1] - c[i]) / (3 * h);
+      const slope = (ys[i + 1] - ys[i]) / h;
+      b[i] = (c[i] * 2 + c[i + 1]) * (-1 / 3) * h + slope;
+    }
+    {
+      const h = xs[n - 1] - xs[n - 2];
+      d[n - 1] = 0;
+      b[n - 1] = b[n - 2] + (h * (d[n - 2] * 3) + h * (c[n - 2] + c[n - 2])) * h;
+    }
+    const c0 = c[0];
+    return {
+      at(x) {
+        let lo = 0, hi = n;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (xs[mid] <= x) lo = mid + 1;
+          else hi = mid;
+        }
+        let idx = lo - 1;
+        if (idx < 0) idx = 0;
+        const h = x - xs[idx];
+        if (x < xs[0]) return (c0 * h + b[0]) * h + ys[0];
+        if (xs[n - 1] < x) return (c[n - 1] * h + b[n - 1]) * h + ys[n - 1];
+        return ((d[idx] * h + c[idx]) * h + b[idx]) * h + ys[idx];
+      }
+    };
   }
 
-  _buildKeyframeTimeline(points, trig) {
-    const list = Array.isArray(points) ? points : [];
-    const n = list.length;
+  _normalizeKeyframePoint(point) {
+    const rawSx = Math.abs(Number(point?.scaleX) || 0) > 1e-9 ? Number(point.scaleX) : 1;
+    const rawSy = Math.abs(Number(point?.scaleY) || 0) > 1e-9 ? Number(point.scaleY) : 1;
+    let sx = rawSx, sy = rawSy;
+    let rot = Number(point?.rotation) || 0;
+    if (sx < 0 && sy < 0) {
+      rot += rot <= 0 ? 180 : -180;
+      sx = -sx;
+      sy = -sy;
+    }
+    return { ...point, rotation: rot, scaleX: sx, scaleY: sy };
+  }
+
+  _keyframeRotationDelta(fromRot, toRot, toPoint, directionPoint = toPoint) {
+    const rev = (Number(toPoint?.x360) || 0) * 360;
+    let d = (Number(toRot) || 0) - (Number(fromRot) || 0) + rev;
+    const turn = d - rev;
+    const dir = Number(directionPoint?.cwCcw) || 0;
+    if (turn > 180 || (turn > 0 && dir === 2)) d -= 360;
+    else if (turn < -180 || (turn < 0 && dir === 1)) d += 360;
+    return d;
+  }
+
+  _buildKeyframeTimeline(rawPoints, trig) {
+    const n = Array.isArray(rawPoints) ? rawPoints.length : 0;
+    const list = (Array.isArray(rawPoints) ? rawPoints : []).map(point => this._normalizeKeyframePoint(point));
     const rawTimeMod = Number(trig?.timeMod);
     const timeMod = Math.max(0.0001, Number.isFinite(rawTimeMod) ? rawTimeMod : 0);
     const posXMod = Number.isFinite(Number(trig?.posXMod)) ? Number(trig.posXMod) : 0;
@@ -7808,48 +7885,33 @@ window.LevelObject = class LevelObject {
     const first = n ? list[0] : null;
     const firstScaleX = first && Math.abs(Number(first.scaleX) || 0) > 1e-9 ? Number(first.scaleX) : 1;
     const firstScaleY = first && Math.abs(Number(first.scaleY) || 0) > 1e-9 ? Number(first.scaleY) : 1;
-
+    const baseRot = Number(first?.rotation) || 0;
+    const adjRot = list.map(point => baseRot + rotationMod * ((Number(point.rotation) || 0) - baseRot));
     const rotCum = [0];
     for (let i = 1; i < n; i++) {
-      rotCum[i] = rotCum[i - 1] + this._keyframeRotationDelta(list[i - 1], list[i], rotationMod);
+      rotCum[i] = rotCum[i - 1] + this._keyframeRotationDelta(adjRot[i - 1], adjRot[i], list[i]);
     }
     const closingLoop = n > 1 && !!list[n - 1].closeLoop;
     let closeRotEnd = rotCum[n - 1] || 0;
     if (closingLoop && n > 1) {
-      closeRotEnd += ((Number(list[0].rotation) || 0) - (Number(list[n - 1].rotation) || 0)) * rotationMod;
+      closeRotEnd += this._keyframeRotationDelta(adjRot[n - 1], adjRot[0], list[0]);
     }
     const scaleRatioX = [];
     const scaleRatioY = [];
     for (let i = 0; i < n; i++) {
-      const sx = Math.abs(Number(list[i].scaleX) || 0) > 1e-9 ? Number(list[i].scaleX) : 1;
-      const sy = Math.abs(Number(list[i].scaleY) || 0) > 1e-9 ? Number(list[i].scaleY) : 1;
+      const sx = Number(list[i].scaleX) || 1;
+      const sy = Number(list[i].scaleY) || 1;
       scaleRatioX[i] = 1 + scaleXMod * (sx / firstScaleX - 1);
       scaleRatioY[i] = 1 + scaleYMod * (sy / firstScaleY - 1);
     }
 
     const spans = [];
-    const isMainPoint = (idx) => idx === 0 || idx === n - 1 || !list[idx].refOnly;
     let i = 0;
     while (i < n - 1) {
       const src = list[i];
       const mode = Number(src.timeMode) | 0;
-      if (mode === 0 || !isMainPoint(i)) {
-        spans.push({
-          startIdx: i,
-          endIdx: i + 1,
-          duration: Math.max(0, Number(src.duration) || 0) * timeMod,
-          easingType: src.easingType || 0,
-          easingRate: src.easingRate > 0 ? src.easingRate : 2,
-          segments: [{ fromIdx: i, toIdx: i + 1, weight: 1 }],
-          totalWeight: 1,
-          closing: false
-        });
-        i++;
-        continue;
-      }
       let nextMain = i + 1;
       while (nextMain < n - 1 && list[nextMain].refOnly) nextMain++;
-      if (nextMain >= n) break;
       const segments = [];
       let totalWeight = 0;
       for (let k = i; k < nextMain; k++) {
@@ -7863,11 +7925,17 @@ window.LevelObject = class LevelObject {
         segments.push({ fromIdx: k, toIdx: k + 1, weight });
         totalWeight += weight;
       }
-      if (!(totalWeight > 0)) totalWeight = segments.length;
+      if (!(totalWeight > 0)) totalWeight = segments.length || 1;
+      let duration = 0;
+      if (mode === 0) {
+        for (let k = i; k < nextMain; k++) duration += Math.max(0, Number(list[k].duration) || 0) * timeMod;
+      } else {
+        duration = Math.max(0, Number(src.duration) || 0) * timeMod;
+      }
       spans.push({
         startIdx: i,
         endIdx: nextMain,
-        duration: Math.max(0, Number(src.duration) || 0) * timeMod,
+        duration,
         easingType: src.easingType || 0,
         easingRate: src.easingRate > 0 ? src.easingRate : 2,
         segments,
@@ -7891,42 +7959,87 @@ window.LevelObject = class LevelObject {
     }
     let totalDuration = 0;
     for (const span of spans) totalDuration += span.duration;
-    return { points: list, spans, totalDuration, loop: closingLoop, rotCum, closeRotEnd, scaleRatioX, scaleRatioY, posXMod, posYMod, rotationMod };
+
+    const keyDur = new Array(Math.max(0, n - 1)).fill(0);
+    for (const span of spans) {
+      if (span.closing) continue;
+      for (const seg of span.segments) {
+        const k = seg.fromIdx;
+        if (k < 0 || k >= n - 1) continue;
+        const mode = Number(list[k]?.timeMode) | 0;
+        const ownSpanMode = Number(list[span.startIdx]?.timeMode) | 0;
+        const useWeights = ownSpanMode !== 0;
+        keyDur[k] = useWeights ? span.duration * ((Number(seg.weight) || 0) / (span.totalWeight || 1)) : Math.max(0, Number(list[k].duration) || 0) * timeMod;
+        if (!Number.isFinite(keyDur[k])) keyDur[k] = 0;
+      }
+    }
+
+    const curveFlags = list.map(point => !!point?.curve);
+    for (let k = 1; k < n; k++) {
+      const prev = list[k - 1], cur = list[k];
+      if ((Number(prev.x) || 0) === (Number(cur.x) || 0) && (Number(prev.baseY) || 0) === (Number(cur.baseY) || 0)) curveFlags[k - 1] = false;
+    }
+    const curveBySegment = new Array(Math.max(0, n - 1)).fill(null);
+    let curveRun = [];
+    for (let k = 0; k < n; k++) {
+      if (k < n - 1 && curveFlags[k]) {
+        curveRun.push(k);
+        continue;
+      }
+      if (!curveRun.length) continue;
+      if (curveRun.length < 2) {
+        for (const c of curveRun) curveFlags[c] = false;
+        curveRun = [];
+        continue;
+      }
+      curveRun.push(k);
+      const m = curveRun.length;
+      const times = [0], xs = [0], ys = [0];
+      for (let r = 1; r < m; r++) {
+        const key = curveRun[r], prevKey = curveRun[r - 1];
+        xs[r] = xs[r - 1] + ((Number(list[key].x) || 0) - (Number(list[prevKey].x) || 0));
+        ys[r] = ys[r - 1] + ((Number(list[key].baseY) || 0) - (Number(list[prevKey].baseY) || 0));
+        times[r] = times[r - 1] + Math.max(1e-5, Number(keyDur[prevKey]) || 0);
+      }
+      const splineX = this._buildNaturalCubicSpline(times, xs);
+      const splineY = this._buildNaturalCubicSpline(times, ys);
+      if (splineX && splineY) {
+        const curve = { startIdx: curveRun[0], endIdx: curveRun[m - 1], times, splineX, splineY, length: times[m - 1] };
+        for (let r = 0; r < m - 1; r++) {
+          const segIdx = curveRun[r];
+          if (segIdx >= 0 && segIdx < curveBySegment.length) curveBySegment[segIdx] = { curve, rel: r };
+        }
+      }
+      curveRun = [];
+    }
+    const spawnPoints = [];
+    for (let k = 0; k < n; k++) {
+      const spawnGroup = parseInt(list[k]?.spawnGroup ?? 0, 10) || 0;
+      if (spawnGroup > 0) spawnPoints.push({ idx: k, point: list[k], spawnGroup, threshold: list[k].prox ? 0.95 : 1 });
+    }
+    return { points: list, spans, totalDuration, loop: closingLoop, rotCum, closeRotEnd, scaleRatioX, scaleRatioY, posXMod, posYMod, rotationMod, curveBySegment, spawnPoints };
   }
 
   _sampleKeyframePosition(timeline, segment, u) {
     const points = timeline.points;
-    const n = points.length;
     const fromIdx = segment.fromIdx;
     const toIdx = segment.toIdx;
     const a = points[fromIdx];
     const b = points[toIdx];
+    const t = Math.max(0, Math.min(1, u));
+    const curveInfo = !segment.closing ? timeline.curveBySegment?.[fromIdx] : null;
+    if (curveInfo) {
+      const { curve, rel } = curveInfo;
+      const s = curve.times[rel] + (curve.times[rel + 1] - curve.times[rel]) * t;
+      const startPoint = points[curve.startIdx];
+      return {
+        x: (Number(startPoint.x) || 0) + curve.splineX.at(s),
+        y: (Number(startPoint.baseY) || 0) + curve.splineY.at(s)
+      };
+    }
     const ax = Number(a.x) || 0, ay = Number(a.baseY) || 0;
     const bx = Number(b.x) || 0, by = Number(b.baseY) || 0;
-    const t = Math.max(0, Math.min(1, u));
-    if (!(a.curve && b.curve) || n < 2) {
-      return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t };
-    }
-    let prev, next;
-    if (segment.closing) {
-      prev = points[Math.max(0, n - 2)];
-      next = points[Math.min(n - 1, 1)];
-    } else {
-      prev = points[fromIdx > 0 ? fromIdx - 1 : fromIdx];
-      next = points[toIdx < n - 1 ? toIdx + 1 : toIdx];
-    }
-    const px = Number(prev.x) || 0, py = Number(prev.baseY) || 0;
-    const nx = Number(next.x) || 0, ny = Number(next.baseY) || 0;
-    const c1x = ax + (bx - px) / 6;
-    const c1y = ay + (by - py) / 6;
-    const c2x = bx - (nx - ax) / 6;
-    const c2y = by - (ny - ay) / 6;
-    const mt = 1 - t;
-    const mt2 = mt * mt, t2 = t * t;
-    return {
-      x: mt2 * mt * ax + 3 * mt2 * t * c1x + 3 * mt * t2 * c2x + t2 * t * bx,
-      y: mt2 * mt * ay + 3 * mt2 * t * c1y + 3 * mt * t2 * c2y + t2 * t * by
-    };
+    return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t };
   }
 
   _sampleKeyframeTimeline(timeline, elapsed) {
@@ -8033,9 +8146,11 @@ window.LevelObject = class LevelObject {
         timeline: this._buildKeyframeTimeline(points, trig),
         elapsed: 0,
         done: false,
+        pose: null,
         spawned: new Set()
       });
     }
+    this._keyframeAnimationsSettled = false;
   }
 
   checkKeyframeTriggers(playerX) {
@@ -8066,9 +8181,11 @@ window.LevelObject = class LevelObject {
   stepKeyframeAnimations(dt) {
     const active = this._activeKeyframeAnimations;
     if (!Array.isArray(active) || !active.length) return;
+    if (this._keyframeAnimationsSettled) return;
     const prevTransforms = this._groupKeyframeTransforms || {};
     const nextTransforms = {};
     let changed = false;
+    let allDone = true;
     for (const anim of active) {
       const timeline = anim.timeline;
       if (!anim.done) {
@@ -8087,28 +8204,27 @@ window.LevelObject = class LevelObject {
         }
         const pose = this._sampleKeyframeTimeline(timeline, anim.elapsed);
         anim.pose = pose;
-        const points = timeline.points || [];
-        for (let k = 0; k < points.length; k++) {
-          const point = points[k];
-          const spawnGroup = parseInt(point?.spawnGroup ?? 0, 10) || 0;
-          if (spawnGroup <= 0 || anim.spawned.has(k)) continue;
+        const spawnPoints = timeline.spawnPoints || [];
+        for (const marker of spawnPoints) {
+          const k = marker.idx;
+          if (anim.spawned.has(k)) continue;
           if (k === 0) {
             anim.spawned.add(0);
-            this._queueSpawnTrigger({ uid: anim.trig?.uid, targetGroup: spawnGroup, delay: point.spawnDelay || 0, randomDelay: 0 });
+            this._queueSpawnTrigger({ uid: anim.trig?.uid, targetGroup: marker.spawnGroup, delay: marker.point.spawnDelay || 0, randomDelay: 0 });
             continue;
           }
-          const threshold = point.prox ? 0.95 : 1;
           let reached = false;
           if (pose.closing) reached = true;
           else if (pose.fromIdx >= k) reached = true;
-          else if (pose.toIdx === k) reached = pose.segU >= threshold - 1e-9;
+          else if (pose.toIdx === k) reached = pose.segU >= marker.threshold - 1e-9;
           if (reached) {
             anim.spawned.add(k);
-            this._queueSpawnTrigger({ uid: anim.trig?.uid, targetGroup: spawnGroup, delay: point.spawnDelay || 0, randomDelay: 0 });
+            this._queueSpawnTrigger({ uid: anim.trig?.uid, targetGroup: marker.spawnGroup, delay: marker.point.spawnDelay || 0, randomDelay: 0 });
           }
         }
         changed = true;
       }
+      if (!anim.done) allDone = false;
       const pose = anim.pose || this._sampleKeyframeTimeline(anim.timeline, anim.elapsed);
       const gid = anim.targetGroup;
       const out = {
@@ -8133,7 +8249,10 @@ window.LevelObject = class LevelObject {
     for (const key in prevTransforms) {
       if (!nextTransforms[key]) changed = true;
     }
-    if (!changed) return;
+    if (!changed) {
+      if (allDone) this._keyframeAnimationsSettled = true;
+      return;
+    }
     const dirtyGroups = this._getDirtyGroupSet();
     for (const key in prevTransforms) {
       if (!nextTransforms[key]) dirtyGroups.add(Number(key));
@@ -8141,6 +8260,7 @@ window.LevelObject = class LevelObject {
     for (const key in nextTransforms) dirtyGroups.add(Number(key));
     this._groupKeyframeTransforms = nextTransforms;
     this._applyGroupTransforms(dirtyGroups);
+    if (allDone) this._keyframeAnimationsSettled = true;
   }
 
   resetKeyframeTriggers() {
@@ -8157,6 +8277,7 @@ window.LevelObject = class LevelObject {
     this._touchKeyframeTriggerActivated = new Set();
     this._activeKeyframeAnimations = [];
     this._groupKeyframeTransforms = {};
+    this._keyframeAnimationsSettled = false;
     if (dirtyTargets.size) this._applyGroupTransforms(dirtyTargets);
   }
 
