@@ -708,6 +708,7 @@ class LevelEditor {
     this._level.resetSpawnTriggers();
     this._level.resetMoveTriggers();
     this._level.resetScaleTriggers?.();
+    this._level.resetKeyframeTriggers?.();
     this._level.resetOptionsTriggers?.();
     this._level.resetBgTriggers?.();
     this._level.resetStopTriggers?.();
@@ -1720,6 +1721,12 @@ class LevelEditor {
                 }
             }
             this._level.stepScaleTriggers?.(subStepDelta / 60);
+            this._level.checkKeyframeTriggers?.(playerX);
+            if (this._level.checkTouchKeyframeTriggers) {
+                this._level.checkTouchKeyframeTriggers(playerX, this._state.y);
+                if (this._isDual && !this._state2.isDead) this._level.checkTouchKeyframeTriggers(playerX, this._state2.y);
+            }
+            this._level.stepKeyframeAnimations?.(subStepDelta / 60);
             this._stepCameraTriggers?.(subStepDelta / 60);
             this._level.stepShaderTriggers?.(subStepDelta / 60);
             this._applyShaderFilter?.();
@@ -7242,6 +7249,7 @@ class LevelEditor {
     updateList(this._level?._rotateTriggers);
     updateList(this._level?._pulseTriggers);
     updateList(this._level?._spawnTriggers);
+    updateList(this._level?._keyframeTriggers);
     updateList(this._level?._toggleTriggers);
     updateList(this._level?._countTriggers);
     updateList(this._level?._instantCountTriggers);
@@ -7414,6 +7422,7 @@ class LevelEditor {
     updateList(this._level?._pulseTriggers);
     updateList(this._level?._spawnTriggers);
     updateList(this._level?._timeWarpTriggers);
+    updateList(this._level?._keyframeTriggers);
     updateList(this._level?._toggleTriggers);
     updateList(this._level?._pickupTriggers);
     updateList(this._level?._countTriggers);
@@ -7425,6 +7434,18 @@ class LevelEditor {
     updateAreaEnterBool(this._level?._areaTriggers);
     updateAreaEnterBool(this._level?._activeAreaEffects);
     updateAreaEnterBool(this._level?._customEnterTriggers);
+    const updateKeyframePoints = (list) => {
+      if (!Array.isArray(list)) return;
+      for (const point of list) {
+        if (!point || point.uid !== linkedId) continue;
+        if (rawKey === "375") point.refOnly = !!enabled;
+        else if (rawKey === "376") point.closeLoop = !!enabled;
+        else if (rawKey === "377") point.prox = !!enabled;
+        else if (rawKey === "378") point.curve = !!enabled;
+        else if (rawKey === "380") point.previewArt = !!enabled;
+      }
+    };
+    updateKeyframePoints(this._level?._keyframePoints);
     this._syncEditorToggleOrbColliders(saveObj);
     this._level?.updateTriggerEditorVisuals?.();
     this._recordEditorHistory();
@@ -8524,6 +8545,7 @@ class LevelEditor {
     updateList(this._level?._pulseTriggers);
     updateList(this._level?._spawnTriggers);
     updateList(this._level?._timeWarpTriggers);
+    updateList(this._level?._keyframeTriggers);
     updateList(this._level?._pickupTriggers);
     updateList(this._level?._countTriggers);
     updateList(this._level?._instantCountTriggers);
@@ -10547,6 +10569,31 @@ class LevelEditor {
         if (rawKey === "80") trigger.blockA = next;
         else if (rawKey === "95") trigger.blockB = next;
       });
+    } else if (triggerId === 3032) {
+      syncTrigger(this._level?._keyframePoints, (point) => {
+        if (rawKey === "374") point.orderIndex = Math.max(0, Math.round(next));
+        else if (rawKey === "10") point.duration = Math.max(0, next);
+        else if (rawKey === "30") point.easingType = Math.round(next);
+        else if (rawKey === "85") point.easingRate = next > 0 ? next : 2;
+        else if (rawKey === "379") point.timeMode = Math.max(0, Math.min(2, Math.round(next)));
+        else if (rawKey === "51") point.groupId = Math.max(0, Math.round(next));
+        else if (rawKey === "537") point.x360 = Math.round(next);
+        else if (rawKey === "536") point.cwCcw = Math.round(next);
+        else if (rawKey === "71") point.spawnGroup = Math.max(0, Math.round(next));
+        else if (rawKey === "557") point.spawnDelay = Math.max(0, next);
+      });
+    } else if (triggerId === 3033) {
+      syncTrigger(this._level?._keyframeTriggers, (trigger) => {
+        if (rawKey === "76") trigger.animationGroup = Math.max(0, Math.round(next));
+        else if (rawKey === "51") trigger.targetGroup = Math.max(0, Math.round(next));
+        else if (rawKey === "71") trigger.parentGroup = Math.max(0, Math.round(next));
+        else if (rawKey === "520") trigger.timeMod = next;
+        else if (rawKey === "521") trigger.posXMod = next;
+        else if (rawKey === "545") trigger.posYMod = next;
+        else if (rawKey === "522") trigger.rotationMod = next;
+        else if (rawKey === "523") trigger.scaleXMod = next;
+        else if (rawKey === "546") trigger.scaleYMod = next;
+      });
     } else if ((triggerId >= 3006 && triggerId <= 3015) || triggerId === 3024) {
       const editAreaNumMap = {
         "222": ["length", 2], "220": ["offset", 2], "252": ["offsetY", 2],
@@ -10999,6 +11046,35 @@ class LevelEditor {
           num("Target Group", 51, { group: true }),
           num("Particle Group", 71)
         ];
+      case 3032:
+        return [
+          num("Order", 374),
+          num("Duration", 10, { decimal: true }),
+          num("Easing", 30),
+          num("Ease Rate", 85, { decimal: true }),
+          num("Time Mode 0T/1E/2D", 379),
+          bool("Ref Only", 375),
+          bool("Curve", 378),
+          bool("Close Loop", 376),
+          bool("Preview Art", 380),
+          num("Preview Group", 51),
+          num("X360", 537),
+          num("CW 0/1/2 CCW", 536),
+          num("Spawn Group", 71),
+          num("Spawn Delay", 557, { decimal: true })
+        ];
+      case 3033:
+        return [
+          num("Animation Group", 76),
+          num("Target Group", 51, { group: true }),
+          num("Parent Group", 71),
+          num("Time Mod", 520, { decimal: true }),
+          num("Pos X Mod", 521, { decimal: true }),
+          num("Pos Y Mod", 545, { decimal: true }),
+          num("Rotation Mod", 522, { decimal: true }),
+          num("Scale X Mod", 523, { decimal: true }),
+          num("Scale Y Mod", 546, { decimal: true })
+        ];
       default: {
         const fields = [];
         if (has(51)) fields.push(num("Target Group", 51, { group: true }));
@@ -11019,7 +11095,7 @@ class LevelEditor {
       1914: "Static Camera", 1916: "Offset Trigger", 1931: "End Trigger", 1935: "Time Warp Trigger",
       2015: "Camera Rotate", 2016: "Camera Guide", 2062: "Edge Trigger", 2067: "Scale Trigger",
       2069: "Force Block 01", 2900: "Game Rotate", 2999: "Setup MG", 3006: "Area Move",
-      3007: "Area Rotate", 3008: "Area Scale", 3009: "Area Fade", 3010: "Area Tint", 3011: "Edit Area Move", 3012: "Edit Area Rotate", 3013: "Edit Area Scale", 3014: "Edit Area Fade", 3015: "Edit Area Tint", 3017: "Enter Move", 3018: "Enter Rotate", 3019: "Enter Scale", 3020: "Enter Fade", 3021: "Enter Tint", 3023: "Enter Stop", 3024: "Area Stop", 3600: "End Trigger",
+      3007: "Area Rotate", 3008: "Area Scale", 3009: "Area Fade", 3010: "Area Tint", 3011: "Edit Area Move", 3012: "Edit Area Rotate", 3013: "Edit Area Scale", 3014: "Edit Area Fade", 3015: "Edit Area Tint", 3017: "Enter Move", 3018: "Enter Rotate", 3019: "Enter Scale", 3020: "Enter Fade", 3021: "Enter Tint",       3023: "Enter Stop", 3024: "Area Stop", 3032: "Keyframe Point", 3033: "Keyframe Animation", 3600: "End Trigger",
       3645: "Force Block 02", 3662: "Link Visible"
     };
     return names[id] || `Trigger ${id}`;

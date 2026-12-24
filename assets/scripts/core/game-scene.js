@@ -1470,6 +1470,7 @@ class GameScene extends UIScene {
     this._level.resetSpawnTriggers();
     this._level.resetMoveTriggers();
     this._level.resetScaleTriggers?.();
+    this._level.resetKeyframeTriggers?.();
     this._level.resetOptionsTriggers?.();
     this._level.resetBgTriggers?.();
     this._resetCameraTriggerState();
@@ -2471,6 +2472,7 @@ class GameScene extends UIScene {
     this._level.resetSpawnTriggers();
     this._level.resetMoveTriggers();
     this._level.resetScaleTriggers?.();
+    this._level.resetKeyframeTriggers?.();
     this._level.resetOptionsTriggers?.();
     this._level.resetBgTriggers?.();
     this._resetCameraTriggerState();
@@ -2851,6 +2853,7 @@ class GameScene extends UIScene {
     this._level.resetSpawnTriggers();
     this._level.resetMoveTriggers();
     this._level.resetScaleTriggers?.();
+    this._level.resetKeyframeTriggers?.();
     this._level.resetOptionsTriggers?.();
     this._level.resetBgTriggers?.();
     this._resetCameraTriggerState();
@@ -4228,6 +4231,12 @@ class GameScene extends UIScene {
           }
         }
         this._level.stepScaleTriggers?.(subStepDelta / 60);
+        this._level.checkKeyframeTriggers?.(playerX);
+        if (this._level.checkTouchKeyframeTriggers) {
+          this._level.checkTouchKeyframeTriggers(playerX, this._state.y);
+          if (this._isDual && !this._state2.isDead) this._level.checkTouchKeyframeTriggers(playerX, this._state2.y);
+        }
+        this._level.stepKeyframeAnimations?.(subStepDelta / 60);
         this._stepCameraTriggers(subStepDelta / 60);
         this._level.stepShaderTriggers?.(subStepDelta / 60);
         this._applyShaderFilter();

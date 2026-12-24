@@ -904,6 +904,12 @@ window.LevelObject = class LevelObject {
     this._activeScaleTweens = [];
     this._touchScaleTriggerActivated = new Set();
     this._groupScales = {};
+    this._keyframePoints = [];
+    this._keyframeTriggers = [];
+    this._keyframeTriggerIdx = 0;
+    this._touchKeyframeTriggerActivated = new Set();
+    this._activeKeyframeAnimations = [];
+    this._groupKeyframeTransforms = {};
     this._zoomTriggers = [];
     this._staticCameraTriggers = [];
     this._gameplayRotateTriggers = [];
@@ -4084,6 +4090,72 @@ window.LevelObject = class LevelObject {
       });
     }
 
+    if (levelObj.id === 3032) {
+      const _raw = levelObj._raw || {};
+      const rawStr = (key, fallback = "0") => String(_raw[key] ?? _raw[String(key)] ?? fallback);
+      const rawNum = (key, fallback = 0) => {
+        const n = parseFloat(_raw[key] ?? _raw[String(key)]);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const rawInt = (key, fallback = 0) => {
+        const n = parseInt(_raw[key] ?? _raw[String(key)], 10);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const easingRate = rawNum(85, 2);
+      this._keyframePoints.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        baseY: b(levelObj.y * 2),
+        groupId: Math.max(0, rawInt(51, 0)),
+        animId: rawInt(373, 0),
+        orderIndex: rawInt(374, 0),
+        duration: Math.max(0, rawNum(10, 0)),
+        easingType: rawInt(30, 0),
+        easingRate: easingRate > 0 ? easingRate : 2,
+        refOnly: rawStr(375) === "1",
+        closeLoop: rawStr(376) === "1",
+        prox: rawStr(377) === "1",
+        curve: rawStr(378) === "1",
+        timeMode: Math.max(0, Math.min(2, rawInt(379, 0))),
+        previewArt: rawStr(380) === "1",
+        x360: rawInt(537, 0),
+        cwCcw: rawInt(536, 0),
+        spawnGroup: Math.max(0, rawInt(71, 0)),
+        spawnDelay: Math.max(0, rawNum(557, 0)),
+        rotation: Number.isFinite(Number(levelObj.rot)) ? Number(levelObj.rot) : rawNum(6, 0),
+        scaleX: Number.isFinite(Number(levelObj.scaleX)) && Number(levelObj.scaleX) !== 0 ? Number(levelObj.scaleX) : 1,
+        scaleY: Number.isFinite(Number(levelObj.scaleY)) && Number(levelObj.scaleY) !== 0 ? Number(levelObj.scaleY) : 1
+      });
+    }
+
+    if (levelObj.id === 3033) {
+      const _raw = levelObj._raw || {};
+      const rawNum = (key, fallback = 1) => {
+        const n = parseFloat(_raw[key] ?? _raw[String(key)]);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const rawInt = (key, fallback = 0) => {
+        const n = parseInt(_raw[key] ?? _raw[String(key)], 10);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      this._keyframeTriggers.push({
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        touchTriggered: String(_raw[11] ?? _raw["11"] ?? "0") === "1",
+        animationGroup: Math.max(0, rawInt(76, 0)),
+        targetGroup: Math.max(0, rawInt(51, 0)),
+        parentGroup: Math.max(0, rawInt(71, 0)),
+        timeMod: rawNum(520, 0),
+        posXMod: rawNum(521, 0),
+        posYMod: rawNum(545, 0),
+        rotationMod: rawNum(522, 0),
+        scaleXMod: rawNum(523, 0),
+        scaleYMod: rawNum(546, 0)
+      });
+    }
+
     if (levelObj.id === 2899) {
       const _raw = levelObj._raw || {};
       const p1 = parseInt(_raw[165] ?? _raw["165"] ?? 0, 10) || 0;
@@ -5279,6 +5351,7 @@ window.LevelObject = class LevelObject {
     this._offsetTriggers.sort((a, b) => a.x - b.x);
     this._endTriggers.sort((a, b) => a.x - b.x);
     this._scaleTriggers.sort((a, b) => a.x - b.x);
+    this._keyframeTriggers.sort((a, b) => a.x - b.x);
     this._zoomTriggers.sort((a, b) => a.x - b.x);
     this._staticCameraTriggers.sort((a, b) => a.x - b.x);
     this._gameplayRotateTriggers.sort((a, b) => a.x - b.x);
@@ -6389,6 +6462,7 @@ window.LevelObject = class LevelObject {
     const offsets = this._groupOffsets;
     const rotations = this._groupRotations;
     const scales = this._groupScales;
+    const keyframes = this._groupKeyframeTransforms;
     const steps = combo.steps;
     const scaleSteps = combo.scaleSteps;
     steps.length = 0;
@@ -6406,6 +6480,31 @@ window.LevelObject = class LevelObject {
       if (off) {
         mx += Number(off.x) || 0;
         my += Number(off.y) || 0;
+      }
+      const kf = keyframes ? keyframes[gid] : null;
+      if (kf) {
+        mx += Number(kf.dx) || 0;
+        my += Number(kf.dy) || 0;
+        const kfx = Number.isFinite(kf.scaleX) ? kf.scaleX : 1;
+        const kfy = Number.isFinite(kf.scaleY) ? kf.scaleY : 1;
+        if (kfx !== 1 || kfy !== 1) {
+          scaleX *= kfx;
+          scaleY *= kfy;
+          if (Number(kf.centerGroupId) > 0) {
+            const center = this._getGroupCenter(kf.centerGroupId);
+            scaleSteps.push(center.cx, center.cy, kfx, kfy);
+          }
+        }
+        const kfRot = Number(kf.rotationRad) || 0;
+        if (kfRot !== 0) {
+          spin = true;
+          rotAdd += kfRot;
+          rotAddDeg += kfRot * 180 / Math.PI;
+          if (Number(kf.centerGroupId) > 0) {
+            const center = this._getGroupCenter(kf.centerGroupId);
+            steps.push(center.cx, center.cy, kfRot, Math.cos(kfRot), Math.sin(kfRot));
+          }
+        }
       }
       const sc = scales ? scales[gid] : null;
       if (sc) {
@@ -7566,6 +7665,7 @@ window.LevelObject = class LevelObject {
     for (const trig of spawnMatches(this._alphaTriggers)) this._startAlphaTriggerTween(trig);
     for (const trig of spawnMatches(this._rotateTriggers)) this._startRotateTriggerTween(trig);
     for (const trig of spawnMatches(this._scaleTriggers || [])) this._startScaleTriggerTween(trig);
+    for (const trig of spawnMatches(this._keyframeTriggers || [])) this._executeKeyframeTrigger(trig);
     for (const trig of spawnMatches(this._stopTriggers)) this._executeStopTrigger(trig);
     for (const trig of spawnMatches(this._followPlayerYTriggers)) this._startFollowPlayerYTween(trig);
     for (const trig of spawnMatches(this._followTriggers)) this._startFollowTriggerTween(trig);
@@ -7636,6 +7736,428 @@ window.LevelObject = class LevelObject {
     this._spawnTriggerIdx = 0;
     this._activeSpawnDelays = [];
     this._touchSpawnTriggerActivated = new Set();
+  }
+
+  _getKeyframePreviewGroup(points) {
+    const list = Array.isArray(points) ? points : [];
+    const preview = list.find(point => point.previewArt && point.groupId > 0) || list.find(point => point.groupId > 0);
+    return preview ? preview.groupId : 0;
+  }
+
+  _getKeyframeAnimationRuns(animationGroup) {
+    const gid = parseInt(animationGroup ?? 0, 10);
+    if (!Number.isFinite(gid) || gid <= 0) return [];
+    const points = this._keyframePoints || [];
+    const members = points.filter(point => point && this._triggerHasGroup(point, gid));
+    if (!members.length) return [];
+    const runs = [];
+    const seen = new Set();
+    for (const member of members) {
+      const animationId = Number.isFinite(Number(member.animId)) ? Number(member.animId) : 0;
+      if (seen.has(animationId)) continue;
+      seen.add(animationId);
+      const groupPoints = points
+        .filter(point => point && (Number.isFinite(Number(point.animId)) ? Number(point.animId) : 0) === animationId)
+        .slice()
+        .sort((a, b) => (Number(a.orderIndex) - Number(b.orderIndex)) || ((Number(a.uid) || 0) - (Number(b.uid) || 0)));
+      if (!groupPoints.length) continue;
+      runs.push({
+        animationId,
+        points: groupPoints,
+        fallbackTarget: member.groupId > 0 ? member.groupId : this._getKeyframePreviewGroup(groupPoints)
+      });
+    }
+    return runs;
+  }
+
+  _getKeyframeAnimationPoints(animationGroup) {
+    return this._getKeyframeAnimationRuns(animationGroup)[0]?.points || [];
+  }
+
+  _getKeyframeTargetGroup(trig, points = null) {
+    const explicit = parseInt(trig?.targetGroup ?? 0, 10) || 0;
+    if (explicit > 0) return explicit;
+    const list = Array.isArray(points) && points.length ? points : this._getKeyframeAnimationPoints(trig?.animationGroup);
+    return this._getKeyframePreviewGroup(list);
+  }
+
+  _keyframeRotationDelta(fromPoint, toPoint, rotationMod) {
+    let base = (Number(toPoint?.rotation) || 0) - (Number(fromPoint?.rotation) || 0);
+    if (Math.abs(base) > 1e-9) {
+      if (Number(toPoint?.cwCcw) === 1) {
+        while (base < 0) base += 360;
+      } else if (Number(toPoint?.cwCcw) === 2) {
+        while (base > 0) base -= 360;
+      }
+    }
+    return base * rotationMod + (Number(toPoint?.x360) || 0) * 360;
+  }
+
+  _buildKeyframeTimeline(points, trig) {
+    const list = Array.isArray(points) ? points : [];
+    const n = list.length;
+    const rawTimeMod = Number(trig?.timeMod);
+    const timeMod = Math.max(0.0001, Number.isFinite(rawTimeMod) ? rawTimeMod : 0);
+    const posXMod = Number.isFinite(Number(trig?.posXMod)) ? Number(trig.posXMod) : 0;
+    let posYMod = Number.isFinite(Number(trig?.posYMod)) ? Number(trig.posYMod) : 0;
+    if (posYMod === 0) posYMod = posXMod;
+    const rotationMod = Number.isFinite(Number(trig?.rotationMod)) ? Number(trig.rotationMod) : 0;
+    const scaleXMod = Number.isFinite(Number(trig?.scaleXMod)) ? Number(trig.scaleXMod) : 0;
+    let scaleYMod = Number.isFinite(Number(trig?.scaleYMod)) ? Number(trig.scaleYMod) : 0;
+    if (scaleYMod === 0) scaleYMod = scaleXMod;
+    const first = n ? list[0] : null;
+    const firstScaleX = first && Math.abs(Number(first.scaleX) || 0) > 1e-9 ? Number(first.scaleX) : 1;
+    const firstScaleY = first && Math.abs(Number(first.scaleY) || 0) > 1e-9 ? Number(first.scaleY) : 1;
+
+    const rotCum = [0];
+    for (let i = 1; i < n; i++) {
+      rotCum[i] = rotCum[i - 1] + this._keyframeRotationDelta(list[i - 1], list[i], rotationMod);
+    }
+    const closingLoop = n > 1 && !!list[n - 1].closeLoop;
+    let closeRotEnd = rotCum[n - 1] || 0;
+    if (closingLoop && n > 1) {
+      closeRotEnd += ((Number(list[0].rotation) || 0) - (Number(list[n - 1].rotation) || 0)) * rotationMod;
+    }
+    const scaleRatioX = [];
+    const scaleRatioY = [];
+    for (let i = 0; i < n; i++) {
+      const sx = Math.abs(Number(list[i].scaleX) || 0) > 1e-9 ? Number(list[i].scaleX) : 1;
+      const sy = Math.abs(Number(list[i].scaleY) || 0) > 1e-9 ? Number(list[i].scaleY) : 1;
+      scaleRatioX[i] = 1 + scaleXMod * (sx / firstScaleX - 1);
+      scaleRatioY[i] = 1 + scaleYMod * (sy / firstScaleY - 1);
+    }
+
+    const spans = [];
+    const isMainPoint = (idx) => idx === 0 || idx === n - 1 || !list[idx].refOnly;
+    let i = 0;
+    while (i < n - 1) {
+      const src = list[i];
+      const mode = Number(src.timeMode) | 0;
+      if (mode === 0 || !isMainPoint(i)) {
+        spans.push({
+          startIdx: i,
+          endIdx: i + 1,
+          duration: Math.max(0, Number(src.duration) || 0) * timeMod,
+          easingType: src.easingType || 0,
+          easingRate: src.easingRate > 0 ? src.easingRate : 2,
+          segments: [{ fromIdx: i, toIdx: i + 1, weight: 1 }],
+          totalWeight: 1,
+          closing: false
+        });
+        i++;
+        continue;
+      }
+      let nextMain = i + 1;
+      while (nextMain < n - 1 && list[nextMain].refOnly) nextMain++;
+      if (nextMain >= n) break;
+      const segments = [];
+      let totalWeight = 0;
+      for (let k = i; k < nextMain; k++) {
+        let weight = 1;
+        if (mode === 2) {
+          const dx = (Number(list[k + 1].x) || 0) - (Number(list[k].x) || 0);
+          const dy = (Number(list[k + 1].baseY) || 0) - (Number(list[k].baseY) || 0);
+          const len = Math.hypot(dx, dy);
+          if (len > 1e-9) weight = len;
+        }
+        segments.push({ fromIdx: k, toIdx: k + 1, weight });
+        totalWeight += weight;
+      }
+      if (!(totalWeight > 0)) totalWeight = segments.length;
+      spans.push({
+        startIdx: i,
+        endIdx: nextMain,
+        duration: Math.max(0, Number(src.duration) || 0) * timeMod,
+        easingType: src.easingType || 0,
+        easingRate: src.easingRate > 0 ? src.easingRate : 2,
+        segments,
+        totalWeight,
+        closing: false
+      });
+      i = nextMain;
+    }
+    if (closingLoop) {
+      const last = list[n - 1];
+      spans.push({
+        startIdx: n - 1,
+        endIdx: 0,
+        duration: Math.max(0, Number(last.duration) || 0) * timeMod,
+        easingType: last.easingType || 0,
+        easingRate: last.easingRate > 0 ? last.easingRate : 2,
+        segments: [{ fromIdx: n - 1, toIdx: 0, weight: 1 }],
+        totalWeight: 1,
+        closing: true
+      });
+    }
+    let totalDuration = 0;
+    for (const span of spans) totalDuration += span.duration;
+    return { points: list, spans, totalDuration, loop: closingLoop, rotCum, closeRotEnd, scaleRatioX, scaleRatioY, posXMod, posYMod, rotationMod };
+  }
+
+  _sampleKeyframePosition(timeline, segment, u) {
+    const points = timeline.points;
+    const n = points.length;
+    const fromIdx = segment.fromIdx;
+    const toIdx = segment.toIdx;
+    const a = points[fromIdx];
+    const b = points[toIdx];
+    const ax = Number(a.x) || 0, ay = Number(a.baseY) || 0;
+    const bx = Number(b.x) || 0, by = Number(b.baseY) || 0;
+    const t = Math.max(0, Math.min(1, u));
+    if (!(a.curve && b.curve) || n < 2) {
+      return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t };
+    }
+    let prev, next;
+    if (segment.closing) {
+      prev = points[Math.max(0, n - 2)];
+      next = points[Math.min(n - 1, 1)];
+    } else {
+      prev = points[fromIdx > 0 ? fromIdx - 1 : fromIdx];
+      next = points[toIdx < n - 1 ? toIdx + 1 : toIdx];
+    }
+    const px = Number(prev.x) || 0, py = Number(prev.baseY) || 0;
+    const nx = Number(next.x) || 0, ny = Number(next.baseY) || 0;
+    const c1x = ax + (bx - px) / 6;
+    const c1y = ay + (by - py) / 6;
+    const c2x = bx - (nx - ax) / 6;
+    const c2y = by - (ny - ay) / 6;
+    const mt = 1 - t;
+    const mt2 = mt * mt, t2 = t * t;
+    return {
+      x: mt2 * mt * ax + 3 * mt2 * t * c1x + 3 * mt * t2 * c2x + t2 * t * bx,
+      y: mt2 * mt * ay + 3 * mt2 * t * c1y + 3 * mt * t2 * c2y + t2 * t * by
+    };
+  }
+
+  _sampleKeyframeTimeline(timeline, elapsed) {
+    const points = timeline?.points || [];
+    if (!points.length) {
+      return { dx: 0, dy: 0, rotationRad: 0, scaleX: 1, scaleY: 1, fromIdx: 0, toIdx: 0, segU: 0, closing: false };
+    }
+    const first = points[0];
+    const firstX = Number(first.x) || 0;
+    const firstY = Number(first.baseY) || 0;
+    const spans = timeline.spans || [];
+    if (!spans.length) {
+      return { dx: 0, dy: 0, rotationRad: 0, scaleX: 1, scaleY: 1, fromIdx: 0, toIdx: 0, segU: 0, closing: false };
+    }
+    const total = timeline.totalDuration || 0;
+    let t = Number(elapsed) || 0;
+    if (total > 0) {
+      if (timeline.loop) t = ((t % total) + total) % total;
+      else t = Math.max(0, Math.min(total, t));
+    } else {
+      t = 0;
+    }
+    let span = spans[spans.length - 1];
+    let spanStart = 0;
+    let acc = 0;
+    for (let i = 0; i < spans.length; i++) {
+      const dur = Math.max(0, Number(spans[i].duration) || 0);
+      if (t < acc + dur - 1e-9 || i === spans.length - 1) {
+        span = spans[i];
+        spanStart = acc;
+        break;
+      }
+      acc += dur;
+    }
+    let u = span.duration > 0 ? (t - spanStart) / span.duration : 1;
+    if (!timeline.loop && total <= 0) u = 1;
+    u = Math.max(0, Math.min(1, u));
+    const eased = Easing.sample(span.easingType || 0, span.easingRate > 0 ? span.easingRate : 2, u);
+    const segments = span.segments || [];
+    let segment = segments[segments.length - 1] || { fromIdx: 0, toIdx: 0, weight: 1 };
+    let segU = Math.max(0, Math.min(1, eased));
+    if (segments.length > 1) {
+      const target = eased * (span.totalWeight || segments.length);
+      let weightAcc = 0;
+      segU = 1;
+      for (let s = 0; s < segments.length; s++) {
+        const w = Math.max(0, Number(segments[s].weight) || 0);
+        if (target <= weightAcc + w + 1e-9 || s === segments.length - 1) {
+          segment = segments[s];
+          segU = w > 0 ? (target - weightAcc) / w : 1;
+          break;
+        }
+        weightAcc += w;
+      }
+      segU = Math.max(0, Math.min(1, segU));
+    }
+    const pos = this._sampleKeyframePosition(timeline, segment, segU);
+    const fromIdx = Number(segment.fromIdx) || 0;
+    const toIdx = Number(segment.toIdx) || 0;
+    let rotFrom, rotTo;
+    if (segment.closing) {
+      rotFrom = timeline.rotCum[points.length - 1] || 0;
+      rotTo = timeline.closeRotEnd ?? rotFrom;
+    } else {
+      rotFrom = timeline.rotCum[fromIdx] || 0;
+      rotTo = timeline.rotCum[toIdx] || 0;
+      if (toIdx === 0) rotTo = timeline.closeRotEnd ?? rotTo;
+    }
+    const rotationDeg = rotFrom + (rotTo - rotFrom) * segU;
+    const sxFrom = timeline.scaleRatioX[fromIdx] ?? 1;
+    const sxTo = timeline.scaleRatioX[toIdx] ?? 1;
+    const syFrom = timeline.scaleRatioY[fromIdx] ?? 1;
+    const syTo = timeline.scaleRatioY[toIdx] ?? 1;
+    return {
+      dx: (pos.x - firstX) * timeline.posXMod,
+      dy: (pos.y - firstY) * timeline.posYMod,
+      rotationRad: rotationDeg * Math.PI / 180,
+      scaleX: sxFrom + (sxTo - sxFrom) * segU,
+      scaleY: syFrom + (syTo - syFrom) * segU,
+      fromIdx, toIdx, segU, closing: !!segment.closing
+    };
+  }
+
+  _executeKeyframeTrigger(trig) {
+    if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    const runs = this._getKeyframeAnimationRuns(trig.animationGroup);
+    if (!runs.length) return;
+    const explicitTarget = parseInt(trig.targetGroup ?? 0, 10) || 0;
+    this._activeKeyframeAnimations ||= [];
+    for (const run of runs) {
+      const points = run.points;
+      const targetGroup = explicitTarget > 0 ? explicitTarget : (run.fallbackTarget > 0 ? run.fallbackTarget : this._getKeyframePreviewGroup(points));
+      if (!Number.isFinite(targetGroup) || targetGroup <= 0) continue;
+      for (let i = this._activeKeyframeAnimations.length - 1; i >= 0; i--) {
+        const existing = this._activeKeyframeAnimations[i];
+        if (existing?.targetGroup === targetGroup && existing?.animationId === run.animationId) this._activeKeyframeAnimations.splice(i, 1);
+      }
+      this._activeKeyframeAnimations.push({
+        trig,
+        animationGroup: parseInt(trig.animationGroup ?? 0, 10) || 0,
+        animationId: run.animationId,
+        targetGroup,
+        parentGroup: Math.max(0, parseInt(trig.parentGroup ?? 0, 10) || 0),
+        timeline: this._buildKeyframeTimeline(points, trig),
+        elapsed: 0,
+        done: false,
+        spawned: new Set()
+      });
+    }
+  }
+
+  checkKeyframeTriggers(playerX) {
+    while (this._keyframeTriggerIdx < this._keyframeTriggers.length) {
+      const trig = this._keyframeTriggers[this._keyframeTriggerIdx];
+      if (trig.x > playerX) break;
+      this._keyframeTriggerIdx++;
+      if (!trig.spawnTriggered && !trig.touchTriggered) this._executeKeyframeTrigger(trig);
+    }
+  }
+
+  checkTouchKeyframeTriggers(playerX, playerY) {
+    const px = Number(playerX) || 0;
+    const py = Number(playerY) || 0;
+    this._touchKeyframeTriggerActivated ||= new Set();
+    const halfHitbox = this._getTouchTriggerHalfHitbox();
+    for (const trig of this._nearTrigs(this._keyframeTriggers, px, halfHitbox)) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.animationGroup}`;
+      if (this._touchKeyframeTriggerActivated.has(uid)) continue;
+      if (this._isTouchTriggerHit(px, py, trig, halfHitbox)) {
+        this._touchKeyframeTriggerActivated.add(uid);
+        this._executeKeyframeTrigger(trig);
+      }
+    }
+  }
+
+  stepKeyframeAnimations(dt) {
+    const active = this._activeKeyframeAnimations;
+    if (!Array.isArray(active) || !active.length) return;
+    const prevTransforms = this._groupKeyframeTransforms || {};
+    const nextTransforms = {};
+    let changed = false;
+    for (const anim of active) {
+      const timeline = anim.timeline;
+      if (!anim.done) {
+        const total = timeline?.totalDuration || 0;
+        if (total <= 0) {
+          anim.elapsed = 0;
+          if (!timeline?.loop) anim.done = true;
+        } else if (timeline.loop) {
+          anim.elapsed += dt;
+        } else {
+          anim.elapsed = Math.min(total, anim.elapsed + dt);
+          if (anim.elapsed >= total - 1e-9) {
+            anim.elapsed = total;
+            anim.done = true;
+          }
+        }
+        const pose = this._sampleKeyframeTimeline(timeline, anim.elapsed);
+        anim.pose = pose;
+        const points = timeline.points || [];
+        for (let k = 0; k < points.length; k++) {
+          const point = points[k];
+          const spawnGroup = parseInt(point?.spawnGroup ?? 0, 10) || 0;
+          if (spawnGroup <= 0 || anim.spawned.has(k)) continue;
+          if (k === 0) {
+            anim.spawned.add(0);
+            this._queueSpawnTrigger({ uid: anim.trig?.uid, targetGroup: spawnGroup, delay: point.spawnDelay || 0, randomDelay: 0 });
+            continue;
+          }
+          const threshold = point.prox ? 0.95 : 1;
+          let reached = false;
+          if (pose.closing) reached = true;
+          else if (pose.fromIdx >= k) reached = true;
+          else if (pose.toIdx === k) reached = pose.segU >= threshold - 1e-9;
+          if (reached) {
+            anim.spawned.add(k);
+            this._queueSpawnTrigger({ uid: anim.trig?.uid, targetGroup: spawnGroup, delay: point.spawnDelay || 0, randomDelay: 0 });
+          }
+        }
+        changed = true;
+      }
+      const pose = anim.pose || this._sampleKeyframeTimeline(anim.timeline, anim.elapsed);
+      const gid = anim.targetGroup;
+      const out = {
+        dx: pose.dx || 0,
+        dy: pose.dy || 0,
+        rotationRad: pose.rotationRad || 0,
+        scaleX: Number.isFinite(pose.scaleX) ? pose.scaleX : 1,
+        scaleY: Number.isFinite(pose.scaleY) ? pose.scaleY : 1,
+        centerGroupId: anim.parentGroup || 0
+      };
+      const existing = nextTransforms[gid];
+      if (!existing) nextTransforms[gid] = out;
+      else {
+        existing.dx += out.dx;
+        existing.dy += out.dy;
+        existing.rotationRad += out.rotationRad;
+        existing.scaleX *= out.scaleX;
+        existing.scaleY *= out.scaleY;
+        if (!existing.centerGroupId && out.centerGroupId) existing.centerGroupId = out.centerGroupId;
+      }
+    }
+    for (const key in prevTransforms) {
+      if (!nextTransforms[key]) changed = true;
+    }
+    if (!changed) return;
+    const dirtyGroups = this._getDirtyGroupSet();
+    for (const key in prevTransforms) {
+      if (!nextTransforms[key]) dirtyGroups.add(Number(key));
+    }
+    for (const key in nextTransforms) dirtyGroups.add(Number(key));
+    this._groupKeyframeTransforms = nextTransforms;
+    this._applyGroupTransforms(dirtyGroups);
+  }
+
+  resetKeyframeTriggers() {
+    const dirtyTargets = new Set();
+    if (Array.isArray(this._activeKeyframeAnimations)) {
+      for (const anim of this._activeKeyframeAnimations) {
+        if (anim?.targetGroup) dirtyTargets.add(anim.targetGroup);
+      }
+    }
+    if (this._groupKeyframeTransforms) {
+      for (const key in this._groupKeyframeTransforms) dirtyTargets.add(Number(key));
+    }
+    this._keyframeTriggerIdx = 0;
+    this._touchKeyframeTriggerActivated = new Set();
+    this._activeKeyframeAnimations = [];
+    this._groupKeyframeTransforms = {};
+    if (dirtyTargets.size) this._applyGroupTransforms(dirtyTargets);
   }
 
   checkAlphaTriggers(playerX) {

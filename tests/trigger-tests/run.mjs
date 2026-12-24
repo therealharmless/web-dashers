@@ -188,6 +188,34 @@ async function teleport(page, x, waitMs = 900) {
   await page.waitForTimeout(waitMs);
 }
 
+async function holdPlayerNear(page, x, y, ms) {
+  const end = Date.now() + ms;
+  let firstSample = null;
+  let lastSample = null;
+  while (Date.now() < end) {
+    lastSample = await page.evaluate(({ x, y }) => {
+      const gs = window._gameScene;
+      gs._playerWorldX = x;
+      if (gs._state) {
+        gs._state.y = y;
+        gs._state.lastY = y;
+        gs._state.yVelocity = 0;
+      }
+      const lv = gs._level;
+      const anim = (lv._activeKeyframeAnimations || [])[0] || null;
+      return {
+        animCount: (lv._activeKeyframeAnimations || []).length,
+        elapsed: anim ? anim.elapsed : null,
+        done: anim ? anim.done : null,
+        touchSpawnSize: lv._touchSpawnTriggerActivated?.size || 0
+      };
+    }, { x, y });
+    if (!firstSample) firstSample = lastSample;
+    await page.waitForTimeout(50);
+  }
+  return { firstSample, lastSample };
+}
+
 async function openTriggerPopup(page, id, group = null) {
   return page.evaluate(({ id, group }) => {
     const gs = window._gameScene;
@@ -221,7 +249,7 @@ async function openTriggerPopup(page, id, group = null) {
       x: rect.left + (gx * rect.width) / sw,
       y: rect.top + (gy * rect.height) / sh
     });
-    const titleLabel = labels.find(l => ["Area Tint", "Enter Tint", "Edit Area Tint"].includes(l.text));
+    const titleLabel = labels.find(l => ["Area Tint", "Enter Tint", "Edit Area Tint", "Keyframe Point", "Keyframe Animation"].includes(l.text));
     const useHsv = labels.find(l => l.text === "Use HSV");
     const hsv = labels.find(l => l.text === "HSV");
     const allInside = labels.every(l => l.x >= 0 && l.y >= 0 && l.x <= sw && l.y <= sh);
@@ -343,6 +371,355 @@ async function runRealChecks(page, mode, shotsDir) {
 
   if (shotsDir) {
     await page.screenshot({ path: path.join(shotsDir, `real_${mode}.png`) });
+  }
+}
+
+async function runKeyframeChecks(page, mode, shotsDir) {
+  const raw = decodeLevelFile();
+  const real = encodeLevelRaw(mode === "editor" ? stripStartPositions(raw) : raw);
+  await launchLevel(page, real, mode);
+
+  const parsed = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const points = lv._keyframePoints || [];
+    const triggers = lv._keyframeTriggers || [];
+    const animPoints = lv._getKeyframeAnimationPoints(518);
+    const trig = triggers.find(t => t.animationGroup === 518);
+    const timeline = trig && animPoints.length ? lv._buildKeyframeTimeline(animPoints, trig) : null;
+    return {
+      pointCount: points.length,
+      triggerCount: triggers.length,
+      animPointCount: animPoints.length,
+      orders: animPoints.map(p => p.orderIndex),
+      refOnly: animPoints.map(p => !!p.refOnly),
+      curves: animPoints.map(p => !!p.curve),
+      timeModes: animPoints.map(p => p.timeMode),
+      previewArt: animPoints.map(p => !!p.previewArt),
+      previewGroups: animPoints.map(p => p.groupId),
+      trig: trig ? {
+        animationGroup: trig.animationGroup,
+        targetGroup: trig.targetGroup,
+        parentGroup: trig.parentGroup,
+        spawnTriggered: trig.spawnTriggered,
+        groups: trig.groups,
+        mods: [trig.timeMod, trig.posXMod, trig.posYMod, trig.rotationMod, trig.scaleXMod, trig.scaleYMod]
+      } : null,
+      fallback: trig ? lv._getKeyframeTargetGroup(trig, animPoints) : null,
+      duration: timeline ? timeline.totalDuration : null,
+      spans: timeline ? timeline.spans.map(s => ({ start: s.startIdx, end: s.endIdx, duration: s.duration, segments: s.segments.length })) : null
+    };
+  });
+  check(`[${mode}] real Dash parses 10 keyframe points and 3033 defaults to group 514`,
+    parsed.pointCount === 10 && parsed.triggerCount === 1 && parsed.animPointCount === 10 &&
+    parsed.orders.join(",") === "0,1,2,3,4,5,6,7,8,9" &&
+    parsed.refOnly.map(v => v ? 1 : 0).join(",") === "0,1,1,1,1,1,1,1,1,1" &&
+    parsed.curves.every(Boolean) && parsed.timeModes.every(m => m === 1) &&
+    parsed.previewArt.every(Boolean) && parsed.previewGroups.every(g => g === 514) &&
+    parsed.trig?.animationGroup === 518 && parsed.trig?.targetGroup === 0 && parsed.trig?.parentGroup === 0 &&
+    parsed.trig?.spawnTriggered === true && parsed.trig?.groups?.includes(515) &&
+    parsed.trig?.mods?.every(v => v === 1) && parsed.fallback === 514 &&
+    Math.abs(parsed.duration - 4.5) < 1e-6 && parsed.spans?.length === 1 &&
+    parsed.spans[0].start === 0 && parsed.spans[0].end === 9 && parsed.spans[0].segments === 9 && Math.abs(parsed.spans[0].duration - 4.5) < 1e-6,
+    JSON.stringify(parsed));
+
+  await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const sprites = lv._getUniqueGroupSprites(514).filter(s => s && s.active);
+    window.__kfInit = sprites.map(s => ({
+      x: s._eeInitialWorldX !== undefined ? s._eeInitialWorldX : (s._origWorldX ?? s._eeWorldX),
+      baseY: s._eeInitialBaseY !== undefined ? s._eeInitialBaseY : (s._origBaseY ?? s._eeBaseY),
+      scaleX: s._eeInitialScaleX !== undefined ? s._eeInitialScaleX : s.scaleX,
+      scaleY: s._eeInitialScaleY !== undefined ? s._eeInitialScaleY : s.scaleY
+    }));
+  });
+
+  const spawnStart = await holdPlayerNear(page, 31110, 1230, 400);
+  const early = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const anim = (lv._activeKeyframeAnimations || [])[0] || null;
+    const kf = lv._groupKeyframeTransforms?.[514] || null;
+    const sc = lv._groupScales?.[514] || null;
+    const sprites = lv._getUniqueGroupSprites(514).filter(s => s && s.active);
+    return {
+      animCount: (lv._activeKeyframeAnimations || []).length,
+      targetGroup: anim?.targetGroup,
+      animationGroup: anim?.animationGroup,
+      points: anim?.timeline?.points?.length,
+      elapsed: anim?.elapsed,
+      done: anim?.done,
+      total: anim?.timeline?.totalDuration,
+      kf: kf ? { dx: kf.dx, dy: kf.dy, scaleX: kf.scaleX, scaleY: kf.scaleY } : null,
+      groupScale: sc ? { sx: sc.sx, sy: sc.sy } : null,
+      scaleTweenCount: (lv._activeScaleTweens || []).filter(t => t.trig?.targetGroup === 514).length,
+      spriteCount: sprites.length,
+      alpha: sprites.map(s => s.alpha)
+    };
+  });
+  check(`[${mode}] real Dash touch Spawn 1268 starts 3033 keyframe animation on group 514`,
+    spawnStart.lastSample?.animCount === 1 && spawnStart.lastSample?.touchSpawnSize > 0 &&
+    early.animCount === 1 && early.targetGroup === 514 && early.animationGroup === 518 && early.points === 10 &&
+    early.elapsed > 0.05 && early.elapsed < 2 && early.done === false && Math.abs(early.total - 4.5) < 1e-6 &&
+    early.spriteCount > 0 && !!early.kf && Math.hypot(early.kf.dx, early.kf.dy) > 0.5 &&
+    !!early.groupScale && Math.abs(early.groupScale.sx - 1) > 0.01,
+    JSON.stringify({ spawnStart: spawnStart.lastSample, early }));
+
+  await holdPlayerNear(page, 31110, 1230, 700);
+  const mid = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const anim = (lv._activeKeyframeAnimations || [])[0] || null;
+    const sprites = lv._getUniqueGroupSprites(514).filter(s => s && s.active);
+    const init = window.__kfInit || [];
+    const kf = lv._groupKeyframeTransforms?.[514] || null;
+    const sc = lv._groupScales?.[514] || null;
+    const offsets = sprites.map((s, i) => ({
+      dx: (s._eeWorldX ?? 0) - (init[i]?.x ?? 0),
+      dy: (s._eeBaseY ?? 0) - (init[i]?.baseY ?? 0),
+      ratioX: s.scaleX / (init[i]?.scaleX || 1),
+      ratioY: s.scaleY / (init[i]?.scaleY || 1)
+    }));
+    return {
+      elapsed: anim?.elapsed,
+      done: anim?.done,
+      kf: kf ? { dx: kf.dx, dy: kf.dy, rotationRad: kf.rotationRad, scaleX: kf.scaleX, scaleY: kf.scaleY } : null,
+      groupScale: sc ? { sx: sc.sx, sy: sc.sy } : null,
+      center: lv._getGroupCenter(514),
+      init,
+      scaleTweenCount: (lv._activeScaleTweens || []).filter(t => t.trig?.targetGroup === 514).length,
+      offsets,
+      spriteCount: sprites.length
+    };
+  });
+  const midExpectedX = mid.groupScale && mid.kf ? mid.groupScale.sx * mid.kf.scaleX : null;
+  const midExpectedY = mid.groupScale && mid.kf ? mid.groupScale.sy * mid.kf.scaleY : null;
+  const midPredDx = mid.center && mid.groupScale && mid.kf ? mid.init.map(p => mid.kf.dx + (p.x + mid.kf.dx - mid.center.cx) * (mid.groupScale.sx - 1)) : [];
+  const midPredDy = mid.center && mid.groupScale && mid.kf ? mid.init.map(p => mid.kf.dy + (p.baseY + mid.kf.dy - mid.center.cy) * (mid.groupScale.sy - 1)) : [];
+  const midPosOk = mid.offsets.length === midPredDx.length && mid.offsets.every((o, i) => Math.abs(o.dx - midPredDx[i]) < 0.05 && Math.abs(o.dy - midPredDy[i]) < 0.05);
+  const midScaleOk = mid.offsets.every(o => Math.abs(o.ratioX - midExpectedX) < 0.01 && Math.abs(o.ratioY - midExpectedY) < 0.01);
+  check(`[${mode}] real keyframe motion composes with real group 514 scale trigger`,
+    !!mid.kf && !!mid.groupScale && mid.elapsed > 0.8 && mid.elapsed < 3 && mid.done === false &&
+    Math.hypot(mid.kf.dx, mid.kf.dy) > 2 && Math.abs(mid.groupScale.sx - 1) > 0.05 &&
+    mid.spriteCount > 0 && mid.offsets.length === mid.spriteCount && midPosOk && midScaleOk,
+    JSON.stringify({ mid, midExpectedX, midExpectedY, midPredDx, midPredDy, midPosOk, midScaleOk }));
+  if (shotsDir) await page.screenshot({ path: path.join(shotsDir, `keyframe_${mode}_mid.png`) });
+
+  await holdPlayerNear(page, 31110, 1230, 6500);
+  const end = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const TH = typeof T !== "undefined" ? T : 460;
+    const anim = (lv._activeKeyframeAnimations || [])[0] || null;
+    const sprites = lv._getUniqueGroupSprites(514).filter(s => s && s.active);
+    const init = window.__kfInit || [];
+    const kf = lv._groupKeyframeTransforms?.[514] || null;
+    const sc = lv._groupScales?.[514] || null;
+    return {
+      elapsed: anim?.elapsed,
+      total: anim?.timeline?.totalDuration,
+      done: anim?.done,
+      kf: kf ? { dx: kf.dx, dy: kf.dy, scaleX: kf.scaleX, scaleY: kf.scaleY } : null,
+      groupScale: sc ? { sx: sc.sx, sy: sc.sy } : null,
+      center: lv._getGroupCenter(514),
+      init,
+      sprites: sprites.map((s, i) => ({
+        worldX: s._eeWorldX,
+        worldY: TH - s._eeBaseY,
+        dx: (s._eeWorldX ?? 0) - (init[i]?.x ?? 0),
+        dy: (s._eeBaseY ?? 0) - (init[i]?.baseY ?? 0),
+        ratioX: s.scaleX / (init[i]?.scaleX || 1),
+        ratioY: s.scaleY / (init[i]?.scaleY || 1),
+        alpha: s.alpha
+      })),
+      spriteCount: sprites.length
+    };
+  });
+  const endExpectedX = end.groupScale && end.kf ? end.groupScale.sx * end.kf.scaleX : null;
+  const endExpectedY = end.groupScale && end.kf ? end.groupScale.sy * end.kf.scaleY : null;
+  const endPredWorldX = end.center && end.groupScale && end.kf ? end.init.map(p => end.center.cx + (p.x + end.kf.dx - end.center.cx) * end.groupScale.sx) : [];
+  const endPredWorldY = end.center && end.groupScale && end.kf ? end.init.map(p => (typeof T !== "undefined" ? T : 460) - (end.center.cy + (p.baseY + end.kf.dy - end.center.cy) * end.groupScale.sy)) : [];
+  const endPosOk = end.sprites.length === endPredWorldX.length && end.sprites.every((s, i) => Math.abs(s.worldX - endPredWorldX[i]) < 1.5 && Math.abs(s.worldY - endPredWorldY[i]) < 1.5);
+  const endScaleOk = end.sprites.every(s => Math.abs(s.ratioX - endExpectedX) < 0.01 && Math.abs(s.ratioY - endExpectedY) < 0.01);
+  check(`[${mode}] real keyframe animation ends at keyframe 9 with scale composed`,
+    end.done === true && end.elapsed >= 4.49 && Math.abs(end.total - 4.5) < 1e-6 && end.spriteCount > 0 && !!end.kf && !!end.groupScale &&
+    Math.abs(end.kf.dx - 392.8) < 0.5 && Math.abs(end.kf.dy - 119.366) < 0.5 &&
+    Math.abs(end.groupScale.sx - 1) > 0.05 && endPosOk && endScaleOk &&
+    end.sprites.every(s => s.alpha > 0.95),
+    JSON.stringify({ end, endExpectedX, endExpectedY, endPredWorldX, endPredWorldY, endPosOk, endScaleOk }));
+  if (shotsDir) await page.screenshot({ path: path.join(shotsDir, `keyframe_${mode}_end.png`) });
+
+  await page.evaluate((mode) => {
+    const gs = window._gameScene;
+    gs._playerWorldX = 0;
+    if (gs._state) {
+      gs._state.y = 30;
+      gs._state.lastY = 30;
+      gs._state.yVelocity = 0;
+    }
+    if (mode === "normal") gs._restartLevel();
+    else gs._levelEditor._resetEditorPlaytestLevelState();
+  }, mode);
+  await page.waitForTimeout(200);
+  const reset = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const sprites = lv._getUniqueGroupSprites(514).filter(s => s && s.active);
+    const init = window.__kfInit || [];
+    const moved = sprites.map((s, i) => ({
+      dx: Math.abs((s._eeWorldX ?? 0) - (init[i]?.x ?? 0)),
+      dy: Math.abs((s._eeBaseY ?? 0) - (init[i]?.baseY ?? 0)),
+      sx: Math.abs(s.scaleX - (init[i]?.scaleX ?? 1)),
+      sy: Math.abs(s.scaleY - (init[i]?.scaleY ?? 1))
+    }));
+    return {
+      animCount: (lv._activeKeyframeAnimations || []).length,
+      kfKeys: Object.keys(lv._groupKeyframeTransforms || {}).length,
+      touched: lv._touchKeyframeTriggerActivated?.size || 0,
+      spriteCount: sprites.length,
+      badSprites: moved.filter(m => m.dx > 0.5 || m.dy > 0.5 || m.sx > 0.01 || m.sy > 0.01).length,
+      sample: moved[0]
+    };
+  });
+  const retriggerHold = await holdPlayerNear(page, 31110, 1230, 400);
+  const retrigger = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const anim = (lv._activeKeyframeAnimations || [])[0] || null;
+    const kf = lv._groupKeyframeTransforms?.[514] || null;
+    return {
+      animCount: (lv._activeKeyframeAnimations || []).length,
+      elapsed: anim?.elapsed,
+      done: anim?.done,
+      total: anim?.timeline?.totalDuration,
+      kfDx: kf?.dx,
+      kfDy: kf?.dy,
+      sample: null
+    };
+  });
+  check(`[${mode}] keyframe reset restores group 514 and real 1268 / 3033 run again`,
+    reset.animCount === 0 && reset.kfKeys === 0 && reset.touched === 0 && reset.spriteCount > 0 && reset.badSprites === 0 &&
+    retriggerHold.lastSample?.animCount === 1 && retrigger.animCount === 1 && retrigger.elapsed > 0.05 && retrigger.elapsed < 2 &&
+    retrigger.done === false && Math.abs(retrigger.total - 4.5) < 1e-6 && Math.hypot(retrigger.kfDx || 0, retrigger.kfDy || 0) > 0.5,
+    JSON.stringify({ reset, retrigger: { ...retrigger, sample: retriggerHold.lastSample } }));
+
+  const math = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const mk = (x, y, o = {}) => ({
+      x, y, baseY: 460 - y, orderIndex: 0, duration: 1, refOnly: false, curve: false, timeMode: 1,
+      easingType: 0, easingRate: 2, rotation: 0, scaleX: 1, scaleY: 1, cwCcw: 0, x360: 0,
+      previewArt: false, groupId: 0, spawnGroup: 0, spawnDelay: 0, prox: false, closeLoop: false, ...o
+    });
+    const baseTrig = { timeMod: 1, posXMod: 1, posYMod: 1, rotationMod: 1, scaleXMod: 1, scaleYMod: 1 };
+    const curvePts = [
+      mk(100, 100, { orderIndex: 0, duration: 2, curve: true, timeMode: 1, easingType: 0 }),
+      mk(200, 100, { orderIndex: 1, duration: 0.5, curve: true, refOnly: true, timeMode: 1 }),
+      mk(200, 200, { orderIndex: 2, duration: 0.5, curve: true, timeMode: 1 })
+    ];
+    const linearPts = curvePts.map(p => ({ ...p, curve: false }));
+    const tlC = lv._buildKeyframeTimeline(curvePts, baseTrig);
+    const tlL = lv._buildKeyframeTimeline(linearPts, baseTrig);
+    const halfC = lv._sampleKeyframeTimeline(tlC, 0.5);
+    const halfL = lv._sampleKeyframeTimeline(tlL, 0.5);
+    const endC = lv._sampleKeyframeTimeline(tlC, 2);
+    const distPts = [
+      mk(0, 0, { orderIndex: 0, duration: 2, timeMode: 2 }),
+      mk(10, 0, { orderIndex: 1, duration: 0.5, timeMode: 2, refOnly: true }),
+      mk(110, 0, { orderIndex: 2, duration: 0.5, timeMode: 2 })
+    ];
+    const evenPts = distPts.map(p => ({ ...p, timeMode: 1 }));
+    const tlD = lv._buildKeyframeTimeline(distPts, baseTrig);
+    const tlE = lv._buildKeyframeTimeline(evenPts, baseTrig);
+    const halfD = lv._sampleKeyframeTimeline(tlD, 1);
+    const halfE = lv._sampleKeyframeTimeline(tlE, 1);
+    const rotPts = [
+      mk(0, 0, { orderIndex: 0, duration: 1, timeMode: 0, rotation: 0 }),
+      mk(10, 0, { orderIndex: 1, duration: 1, timeMode: 0, rotation: 90, scaleX: 2, scaleY: 3, x360: 1, cwCcw: 1 })
+    ];
+    const tlR = lv._buildKeyframeTimeline(rotPts, baseTrig);
+    const endR = lv._sampleKeyframeTimeline(tlR, 1);
+    const modTrig = { timeMod: 2, posXMod: 2, posYMod: 0, rotationMod: 2, scaleXMod: 3, scaleYMod: 0.5 };
+    const tlM = lv._buildKeyframeTimeline(rotPts, modTrig);
+    const endM = lv._sampleKeyframeTimeline(tlM, 2);
+    return {
+      curveDuration: tlC.totalDuration,
+      curveSpans: tlC.spans.length,
+      distDuration: tlD.totalDuration,
+      distSpans: tlD.spans.length,
+      halfCurve: { dx: halfC.dx, dy: halfC.dy },
+      halfLinear: { dx: halfL.dx, dy: halfL.dy },
+      endCurve: { dx: endC.dx, dy: endC.dy },
+      halfDist: { dx: halfD.dx, dy: halfD.dy },
+      halfEven: { dx: halfE.dx, dy: halfE.dy },
+      rotEnd: { dx: endR.dx, dy: endR.dy, rotationRad: endR.rotationRad, scaleX: endR.scaleX, scaleY: endR.scaleY },
+      modDuration: tlM.totalDuration,
+      modEnd: { dx: endM.dx, dy: endM.dy, rotationRad: endM.rotationRad, scaleX: endM.scaleX, scaleY: endM.scaleY }
+    };
+  });
+  check(`[${mode}] synthetic keyframe curve, Even/Dist and modifier math`,
+    Math.abs(math.curveDuration - 2) < 1e-6 && math.curveSpans === 1 &&
+    Math.abs(math.distDuration - 2) < 1e-6 && math.distSpans === 1 &&
+    Math.abs(math.halfCurve.dx - 50) < 1e-3 && Math.abs(math.halfCurve.dy - 6.25) < 1e-3 &&
+    Math.abs(math.halfLinear.dx - 50) < 1e-3 && Math.abs(math.halfLinear.dy) < 1e-3 &&
+    Math.abs(math.endCurve.dx - 100) < 1e-3 && Math.abs(math.endCurve.dy + 100) < 1e-3 &&
+    Math.abs(math.halfDist.dx - 55) < 1e-3 && Math.abs(math.halfEven.dx - 10) < 1e-3 &&
+    Math.abs(math.halfDist.dy) < 1e-3 && Math.abs(math.halfEven.dy) < 1e-3 &&
+    Math.abs(math.rotEnd.dx - 10) < 1e-6 && Math.abs(math.rotEnd.rotationRad - 450 * Math.PI / 180) < 1e-4 &&
+    Math.abs(math.rotEnd.scaleX - 2) < 1e-6 && Math.abs(math.rotEnd.scaleY - 3) < 1e-6 &&
+    Math.abs(math.modDuration - 2) < 1e-6 && Math.abs(math.modEnd.dx - 20) < 1e-6 && Math.abs(math.modEnd.dy) < 1e-6 &&
+    Math.abs(math.modEnd.rotationRad - 540 * Math.PI / 180) < 1e-4 &&
+    Math.abs(math.modEnd.scaleX - 4) < 1e-6 && Math.abs(math.modEnd.scaleY - 2) < 1e-6,
+    JSON.stringify(math));
+
+  if (mode === "editor") {
+    await page.evaluate(() => {
+      const gs = window._gameScene;
+      if (!gs._editorPlaytestPaused) gs._levelEditor._toggleEditorPlaytestPause();
+    });
+    await page.waitForTimeout(100);
+    const popup3033 = await openTriggerPopup(page, 3033);
+    const popup3032 = await openTriggerPopup(page, 3032, 518);
+    check(`[${mode}] Keyframe Animation and Keyframe Point popups show their fields`,
+      popup3033.title === "Keyframe Animation" &&
+      ["Animation Group", "Target Group", "Parent Group", "Time Mod", "Pos X Mod", "Pos Y Mod", "Rotation Mod", "Scale X Mod", "Scale Y Mod", "OK"].every(label => popup3033.labels?.includes(label)) &&
+      popup3033.allInside && popup3032.title === "Keyframe Point" &&
+      ["Order", "Duration", "Easing", "Ease Rate", "Time Mode 0T/1E/2D", "Ref Only", "Curve", "Close Loop", "Preview Art", "Preview Group", "X360", "CW 0/1/2 CCW", "Spawn Group", "Spawn Delay", "OK"].every(label => popup3032.labels?.includes(label)) &&
+      popup3032.allInside,
+      JSON.stringify({ popup3033, popup3032 }));
+    await page.evaluate(() => window._gameScene._levelEditor._closeEditorObjectOptionsPopup());
+    const live = await page.evaluate(() => {
+      const gs = window._gameScene;
+      const lv = gs._level;
+      const ed = gs._levelEditor;
+      const rawObjs = window.levelObjects || [];
+      const raw3033 = rawObjs.find(o => o && String(o.id) === "3033");
+      const rawPoint = rawObjs.find(o => o && String(o.id) === "3032" && String(o._raw?.[374] ?? o._raw?.["374"] ?? "0") === "4");
+      const trig = lv._keyframeTriggers.find(t => t.animationGroup === 518);
+      const point = lv._keyframePoints.find(p => p.uid === rawPoint?._eeObjectId) || lv._keyframePoints.find(p => p.orderIndex === 4);
+      const out = {};
+      ed._setEditorTriggerRawNumber(raw3033, 520, 0.5, true);
+      out.timeMod = { raw: raw3033?._raw?.[520], parsed: trig?.timeMod };
+      ed._setEditorTriggerRawNumber(raw3033, 520, 1, true);
+      ed._setEditorTriggerRawNumber(rawPoint, 10, 2.25, true);
+      out.duration = { raw: rawPoint?._raw?.[10], parsed: point?.duration };
+      ed._setEditorTriggerRawNumber(rawPoint, 10, 0.5, true);
+      ed._setEditorTriggerTargetGroup(raw3033, 514);
+      out.target = { raw: raw3033?._raw?.[51], parsed: trig?.targetGroup };
+      ed._setEditorTriggerTargetGroup(raw3033, 0);
+      ed._setEditorTriggerSpawnTriggered(raw3033, false);
+      out.spawnOff = trig?.spawnTriggered;
+      ed._setEditorTriggerSpawnTriggered(raw3033, true);
+      out.spawnOn = trig?.spawnTriggered;
+      ed._setEditorTriggerBool(rawPoint, 378, false);
+      out.curveOff = point?.curve;
+      ed._setEditorTriggerBool(rawPoint, 378, true);
+      out.curveOn = point?.curve;
+      return out;
+    });
+    check(`[${mode}] keyframe popup edits update parsed triggers live`,
+      live.timeMod?.raw === "0.5" && live.timeMod?.parsed === 0.5 &&
+      live.duration?.raw === "2.25" && live.duration?.parsed === 2.25 &&
+      live.target?.parsed === 514 && live.spawnOff === false && live.spawnOn === true &&
+      live.curveOff === false && live.curveOn === true,
+      JSON.stringify(live));
+    await page.evaluate(() => {
+      const gs = window._gameScene;
+      if (gs._editorPlaytestPaused) gs._levelEditor._toggleEditorPlaytestPause();
+    });
   }
 }
 
@@ -831,6 +1208,7 @@ async function main() {
     for (const mode of ["normal", "editor"]) {
       await runRealChecks(page, mode, shotsDir);
       await runSyntheticChecks(page, mode, shotsDir);
+      await runKeyframeChecks(page, mode, shotsDir);
     }
   } catch (err) {
     check("test runner", false, String(err && err.stack || err));
