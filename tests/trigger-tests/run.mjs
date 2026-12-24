@@ -1086,6 +1086,309 @@ async function runKeyframeGameplayChecks(page, mode, shotsDir) {
   if (shotsDir) await page.screenshot({ path: path.join(shotsDir, `keyframe_gameplay_${mode}.png`) });
 }
 
+function keyframeBlock(x, y, group) {
+  return `1,1,2,${x},3,${y},57,${group},21,1,20,0,24,0,25,0,32,1,61,0`;
+}
+
+function stripRawObjectIds(raw, ids) {
+  return raw.split(";").filter(part => {
+    const match = /^1,(\d+),/.exec(part);
+    return !(match && ids.has(Number(match[1])));
+  }).join(";");
+}
+
+async function placePlayerForContact(page, x, y) {
+  await page.evaluate(({ x, y }) => {
+    Object.defineProperty(window, "noClip", { configurable: true, writable: true, value: false });
+    const gs = window._gameScene;
+    const state = gs._state;
+    gs._playerWorldX = x;
+    state.y = y;
+    state.lastY = y;
+    state.yVelocity = 0;
+    state.onGround = true;
+    state.onCeiling = false;
+    state.isDead = false;
+    state.isJumping = false;
+    state.canJump = true;
+    state.queuedHold = false;
+    state.upKeyDown = false;
+    state.diedThisFrame = false;
+    if (gs._player) {
+      gs._player.p.isDead = false;
+      gs._player._lastCollisionWorldX = x;
+      gs._player._lastCollisionWorldY = y;
+      gs._player._prevSlopeObj = null;
+      gs._player._slopeRiding = false;
+      gs._player._slopeExitGrace = 0;
+    }
+  }, { x, y });
+}
+
+async function readContactState(page, animGroup, group) {
+  return page.evaluate(({ animGroup, group }) => {
+    const gs = window._gameScene;
+    const lv = gs._level;
+    const anim = (lv._activeKeyframeAnimations || []).find(a => a && a.animationGroup === animGroup) || null;
+    const cols = lv._getUniqueGroupColliders(group);
+    const col = cols[0] || null;
+    const kf = lv._groupKeyframeTransforms?.[group] || null;
+    return {
+      animCount: (lv._activeKeyframeAnimations || []).length,
+      elapsed: anim ? anim.elapsed : null,
+      total: anim?.timeline?.totalDuration ?? null,
+      done: anim ? anim.done : null,
+      targetGroup: anim?.targetGroup ?? null,
+      kf: kf ? { dx: kf.dx, dy: kf.dy } : null,
+      colCount: cols.length,
+      colX: col?.x ?? null,
+      colY: col?.y ?? null,
+      playerX: gs._playerWorldX,
+      playerY: gs._state.y,
+      onGround: !!gs._state.onGround,
+      dead: !!gs._state.isDead,
+      editorActive: !!gs._editorPlaytestActive
+    };
+  }, { animGroup, group });
+}
+
+async function runKeyframeContactChecks(page, mode, shotsDir) {
+  const raw = decodeLevelFile();
+  const base = stripRawObjectIds(mode === "editor" ? stripStartPositions(raw) : raw, new Set([1935, 3032, 3033]));
+  const parts = base.split(";").filter(Boolean);
+  for (let rx = 17650; rx <= 18350; rx += 15) parts.push(keyframeBlock(rx, 4000, 9201));
+  parts.push(triggerString(3032, 17670, 4000, { 373: 9202, 374: 0, 51: 9201, 378: 0, 379: 0, 380: 1, 10: 0.9, 30: 0, 85: 2, 57: 9202 }));
+  parts.push(triggerString(3032, 17670, 4060, { 373: 9202, 374: 1, 51: 9201, 378: 0, 379: 0, 380: 1, 10: 0.9, 30: 0, 85: 2 }));
+  parts.push(triggerString(3033, 17668, 4000, { 76: 9202, 51: 9201, 520: 1, 521: 1, 545: 1, 522: 1, 523: 1, 546: 1 }));
+  for (let rx = 19950; rx <= 20550; rx += 15) parts.push(keyframeBlock(rx, 4000, 9204));
+  parts.push(keyframeBlock(20250, 4067.5, 9203));
+  parts.push(triggerString(3032, 20010, 4067.5, { 373: 9206, 374: 0, 51: 9203, 378: 0, 379: 0, 380: 1, 10: 1.2, 30: 0, 85: 2, 57: 9206 }));
+  parts.push(triggerString(3032, 20010, 4015, { 373: 9206, 374: 1, 51: 9203, 378: 0, 379: 0, 380: 1, 10: 1.2, 30: 0, 85: 2 }));
+  parts.push(triggerString(3033, 20000, 4000, { 76: 9206, 51: 9203, 520: 1, 521: 1, 545: 1, 522: 1, 523: 1, 546: 1 }));
+  await launchLevel(page, encodeLevelRaw(`${parts.join(";")};`), mode);
+
+  const init = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const aCols = lv._getUniqueGroupColliders(9201);
+    const bCols = lv._getUniqueGroupColliders(9204);
+    const blockCols = lv._getUniqueGroupColliders(9203);
+    return {
+      aCount: aCols.length,
+      aY: aCols[0]?.y ?? null,
+      bCount: bCols.length,
+      bY: bCols[0]?.y ?? null,
+      block: blockCols[0] ? { x: blockCols[0].x, y: blockCols[0].y } : null
+    };
+  });
+
+  await placePlayerForContact(page, 35340, 8060);
+  const waitAnimElapsed = async (animGroup, minElapsed) => {
+    await page.waitForFunction(({ animGroup, minElapsed }) => {
+      const lv = window._gameScene?._level;
+      const anim = (lv?._activeKeyframeAnimations || []).find(a => a && a.animationGroup === animGroup);
+      return !!anim && anim.elapsed >= minElapsed;
+    }, { animGroup, minElapsed }, { timeout: 8000 });
+  };
+  await waitAnimElapsed(9202, 0.2);
+  const a1 = await readContactState(page, 9202, 9201);
+  await waitAnimElapsed(9202, 0.55);
+  const a2 = await readContactState(page, 9202, 9201);
+  await page.waitForFunction(({ animGroup }) => {
+    const lv = window._gameScene?._level;
+    const anim = (lv?._activeKeyframeAnimations || []).find(a => a && a.animationGroup === animGroup);
+    return !!anim && anim.done === true;
+  }, { animGroup: 9202 }, { timeout: 8000 });
+  await page.waitForTimeout(120);
+  const a3 = await readContactState(page, 9202, 9201);
+
+  const initStandingY = init.aY + 60;
+  const a1Ok = a1.done === false && a1.elapsed >= 0.15 && a1.elapsed <= 0.5 && a1.targetGroup === 9201 &&
+    !!a1.kf && a1.kf.dy < -5 && a1.kf.dy > -70 &&
+    Math.abs((a1.colY - init.aY) + a1.kf.dy) < 0.75 &&
+    Math.abs(a1.playerY - (a1.colY + 60)) < 4 && a1.onGround === true && a1.dead === false &&
+    a1.playerX > 35340 + 30;
+  const a2Ok = a2.done === false && a2.elapsed >= 0.5 && a2.elapsed <= 0.85 && !!a2.kf && a2.kf.dy < -50 &&
+    Math.abs((a2.colY - init.aY) + a2.kf.dy) < 0.75 &&
+    Math.abs(a2.playerY - (a2.colY + 60)) < 4 && a2.onGround === true && a2.dead === false &&
+    a2.playerY > a1.playerY + 15 && a2.playerX > a1.playerX + 20;
+  const a3Ok = a3.done === true && !!a3.kf && Math.abs(a3.kf.dy + 120) < 0.01 &&
+    Math.abs((a3.colY - init.aY) - 120) < 0.75 &&
+    Math.abs(a3.playerY - (a3.colY + 60)) < 4 && a3.onGround === true && a3.dead === false &&
+    Math.abs(a3.playerY - initStandingY - 120) < 4;
+  check(`[${mode}] player rides a keyframe-moved collider`,
+    init.aCount > 0 && init.aY === 8000 && a1Ok && a2Ok && a3Ok,
+    JSON.stringify({ init, a1, a2, a3, a1Ok, a2Ok, a3Ok }));
+
+  await page.evaluate(() => {
+    const gs = window._gameScene;
+    const lv = gs._level;
+    window.__kfDeath = null;
+    if (!lv.__kfDeathHooked) {
+      const orig = typeof lv.triggerOnDeath === "function" ? lv.triggerOnDeath.bind(lv) : null;
+      lv.__kfDeathHooked = true;
+      lv.triggerOnDeath = function (...args) {
+        try {
+          const anim = (lv._activeKeyframeAnimations || []).find(a => a && a.animationGroup === 9206) || null;
+          const cols = lv._getUniqueGroupColliders(9203);
+          const col = cols[0] || null;
+          const kf = lv._groupKeyframeTransforms?.[9203] || null;
+          window.__kfDeath = {
+            playerX: Number(gs._playerWorldX),
+            playerY: Number(gs._state.y),
+            isDead: !!gs._state.isDead,
+            active: !!gs._editorPlaytestActive,
+            elapsed: anim ? anim.elapsed : null,
+            total: anim?.timeline?.totalDuration ?? null,
+            done: anim ? anim.done : null,
+            targetGroup: anim?.targetGroup ?? null,
+            kf: kf ? { dx: kf.dx, dy: kf.dy } : null,
+            col: col ? { x: col.x, y: col.y } : null,
+            animCount: (lv._activeKeyframeAnimations || []).length
+          };
+        } catch (err) {
+          window.__kfDeath = { error: String(err) };
+        }
+        if (orig) return orig(...args);
+      };
+    }
+  });
+  await placePlayerForContact(page, 40000, 8060);
+  await page.waitForFunction(() => !!window.__kfDeath, null, { timeout: 8000 }).catch(() => null);
+  const death = await page.evaluate(() => window.__kfDeath);
+  await page.waitForTimeout(80);
+  const afterDeath = await page.evaluate(() => {
+    const gs = window._gameScene;
+    const lv = gs._level;
+    const col = lv._getUniqueGroupColliders(9203)[0] || null;
+    return {
+      colY: col?.y ?? null,
+      animCount: (lv._activeKeyframeAnimations || []).length,
+      editorActive: !!gs._editorPlaytestActive,
+      dead: !!gs._state.isDead
+    };
+  });
+  const leftEdgeX = 40500 - 30;
+  const deathOk = !!death && !death.error && death.isDead === true && death.targetGroup === 9203 &&
+    Number.isFinite(death.elapsed) && Math.abs(death.total - 1.2) < 1e-6 &&
+    death.elapsed > 0.55 && death.elapsed < death.total - 0.05 && death.done === false &&
+    !!death.kf && Math.abs(death.kf.dx) < 1e-6 && death.kf.dy > 40 && death.kf.dy < 100 &&
+    !!death.col && Math.abs(death.col.x - 40500) < 0.05 && !!init.block &&
+    Math.abs((death.col.y - init.block.y) + death.kf.dy) < 0.75 &&
+    death.col.y < init.block.y - 25 && death.col.y > 8030.5 &&
+    Math.abs(death.playerX - (leftEdgeX - 9)) < 18 &&
+    Math.abs(death.playerY - 8060) < 5 &&
+    init.bCount > 0 && init.block.y - 30 > 8060 + 9 + 5 &&
+    (mode !== "editor" || (death.active === true && afterDeath.editorActive === false && afterDeath.animCount === 0 && Math.abs(afterDeath.colY - init.block.y) < 0.5));
+  check(`[${mode}] player dies on contact with a block dropped by keyframes while it moves`,
+    deathOk, JSON.stringify({ init, death, afterDeath, leftEdgeX, deathOk }));
+}
+
+async function runKeyframeCameraGuideChecks(page, mode, shotsDir) {
+  const raw = decodeLevelFile();
+  const base = stripRawObjectIds(mode === "editor" ? stripStartPositions(raw) : raw, new Set([1913, 1914, 2015, 2062, 1935, 3032, 3033]));
+  const parts = base.split(";").filter(Boolean);
+  parts.push(triggerString(2016, 17750, 1000, { 57: 9300 }));
+  parts.push(triggerString(1914, 17790, 1000, { 71: 9300 }));
+  parts.push(triggerString(3032, 17890, 1000, { 373: 9301, 374: 0, 51: 9300, 378: 0, 379: 0, 380: 1, 10: 1, 30: 0, 85: 2, 57: 9301 }));
+  parts.push(triggerString(3032, 17965, 960, { 373: 9301, 374: 1, 51: 9300, 378: 0, 379: 0, 380: 1, 10: 1, 30: 0, 85: 2 }));
+  parts.push(triggerString(3033, 17890, 1000, { 76: 9301, 51: 9300, 520: 1, 521: 1, 545: 1, 522: 1, 523: 1, 546: 1 }));
+  await launchLevel(page, encodeLevelRaw(`${parts.join(";")};`), mode);
+
+  await page.evaluate(() => {
+    const gs = window._gameScene;
+    const x = 35600;
+    gs._playerWorldX = x;
+    gs._state.y = 7000;
+    gs._state.lastY = 7000;
+    gs._state.yVelocity = 0;
+    gs._state.onGround = false;
+    if (gs._player) {
+      gs._player._lastCollisionWorldX = x;
+      gs._player._lastCollisionWorldY = 7000;
+    }
+  });
+  const readCamState = () => page.evaluate(({ animGroup, group }) => {
+    const gs = window._gameScene;
+    const lv = gs._level;
+    const anim = (lv._activeKeyframeAnimations || []).find(a => a && a.animationGroup === animGroup) || null;
+    const rawGuide = lv._cameraGuides?.[group] || null;
+    const center = lv._getCameraGroupCenter ? lv._getCameraGroupCenter(group) : null;
+    const kf = lv._groupKeyframeTransforms?.[group] || null;
+    const sw = typeof screenWidth === "number" ? screenWidth : 1138;
+    const sh = typeof screenHeight === "number" ? screenHeight : 640;
+    return {
+      animCount: (lv._activeKeyframeAnimations || []).length,
+      elapsed: anim ? anim.elapsed : null,
+      total: anim?.timeline?.totalDuration ?? null,
+      done: anim ? anim.done : null,
+      targetGroup: anim?.targetGroup ?? null,
+      kf: kf ? { dx: kf.dx, dy: kf.dy } : null,
+      guideRaw: rawGuide ? { x: rawGuide.x, baseY: rawGuide.baseY, groups: rawGuide.groups || null } : null,
+      center: center ? { x: center.x, baseY: center.baseY } : null,
+      camX: gs._cameraX,
+      camY: gs._cameraY,
+      screenW: sw,
+      screenH: sh,
+      staticX: !!gs._camStaticX,
+      staticY: !!gs._camStaticY,
+      playerX: gs._playerWorldX
+    };
+  }, { animGroup: 9301, group: 9300 });
+  const centered = (s) => {
+    if (!s || !s.center) return false;
+    const yWorld = mode === "editor" ? (s.camY + s.screenH / 2) : (s.screenH / 2 - s.camY);
+    return Math.abs((s.camX + s.screenW / 2) - s.center.x) < 2 &&
+      Math.abs(yWorld - s.center.baseY) < 2;
+  };
+
+  await page.waitForFunction(({ mode }) => {
+    const gs = window._gameScene;
+    const lv = gs?._level;
+    if (!gs || !lv) return false;
+    const center = lv._getCameraGroupCenter?.(9300);
+    if (!center) return false;
+    const sw = typeof screenWidth === "number" ? screenWidth : 1138;
+    const sh = typeof screenHeight === "number" ? screenHeight : 640;
+    const yWorld = mode === "editor" ? (gs._cameraY + sh / 2) : (sh / 2 - gs._cameraY);
+    const anim = (lv._activeKeyframeAnimations || []).find(a => a && a.animationGroup === 9301);
+    return !!gs._camStaticX && !!gs._camStaticY && !anim &&
+      Math.abs((gs._cameraX + sw / 2) - center.x) < 2 &&
+      Math.abs(yWorld - center.baseY) < 2;
+  }, { mode }, { timeout: 5000 });
+  const baseline = await readCamState();
+  await page.waitForFunction(() => {
+    const lv = window._gameScene?._level;
+    const anim = (lv?._activeKeyframeAnimations || []).find(a => a && a.animationGroup === 9301);
+    return !!anim && anim.elapsed >= 0.35 && anim.done === false;
+  }, null, { timeout: 5000 });
+  const mid = await readCamState();
+  await page.waitForFunction(() => {
+    const lv = window._gameScene?._level;
+    const anim = (lv?._activeKeyframeAnimations || []).find(a => a && a.animationGroup === 9301);
+    return !!anim && anim.done === true;
+  }, null, { timeout: 5000 });
+  await page.waitForTimeout(120);
+  const fin = await readCamState();
+
+  const baseGuideOk = !!baseline.guideRaw && Math.abs(baseline.guideRaw.x - 35500) < 0.01 && Math.abs(baseline.guideRaw.baseY + 1540) < 0.01 &&
+    Array.isArray(baseline.guideRaw.groups) && baseline.guideRaw.groups.includes(9300);
+  const baseCenterOk = !!baseline.center && Math.abs(baseline.center.x - 35500) < 0.01 && Math.abs(baseline.center.baseY + 1540) < 0.01;
+  const midKfOk = !!mid.kf && mid.kf.dx > 10 && mid.kf.dx < 140 && mid.kf.dy > 5 && mid.kf.dy < 75 &&
+    !!mid.center && Math.abs(mid.center.x - (35500 + mid.kf.dx)) < 0.6 &&
+    Math.abs(mid.center.baseY - (-1540 + mid.kf.dy)) < 0.6 && mid.done === false && mid.targetGroup === 9300;
+  const finKfOk = fin.done === true && !!fin.kf && Math.abs(fin.kf.dx - 150) < 0.01 && Math.abs(fin.kf.dy - 80) < 0.01 &&
+    !!fin.center && Math.abs(fin.center.x - 35650) < 0.01 && Math.abs(fin.center.baseY + 1460) < 0.01;
+  const camShiftX = fin.camX - baseline.camX;
+  const camShiftY = fin.camY - baseline.camY;
+  const expectedCamShiftY = mode === "editor" ? 80 : -80;
+  const camMoveOk = centered(baseline) && centered(mid) && centered(fin) &&
+    Math.abs(camShiftX - 150) < 2 && Math.abs(camShiftY - expectedCamShiftY) < 2;
+  const rawGuideStable = !!fin.guideRaw && Math.abs(fin.guideRaw.x - 35500) < 0.01 && Math.abs(fin.guideRaw.baseY + 1540) < 0.01;
+  check(`[${mode}] keyframe-moved camera guide moves the static camera`,
+    baseline.staticX && baseline.staticY && baseGuideOk && baseCenterOk && midKfOk && finKfOk && camMoveOk && rawGuideStable,
+    JSON.stringify({ baseline, mid, fin, centered: [centered(baseline), centered(mid), centered(fin)], camShiftX, camShiftY, expectedCamShiftY }));
+}
+
 async function runSyntheticChecks(page, mode, shotsDir) {
   const synthetic = encodeLevelRaw(buildSyntheticRaw(decodeLevelFile()));
   await launchLevel(page, synthetic, mode);
@@ -1573,6 +1876,8 @@ async function main() {
       await runSyntheticChecks(page, mode, shotsDir);
       await runKeyframeChecks(page, mode, shotsDir);
       await runKeyframeGameplayChecks(page, mode, shotsDir);
+      await runKeyframeContactChecks(page, mode, shotsDir);
+      await runKeyframeCameraGuideChecks(page, mode, shotsDir);
     }
   } catch (err) {
     check("test runner", false, String(err && err.stack || err));

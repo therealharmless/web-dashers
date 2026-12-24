@@ -4043,10 +4043,11 @@ window.LevelObject = class LevelObject {
         x: levelObj.x * 2 + (parseFloat(_raw[28] ?? _raw["28"] ?? 0) || 0) * 2,
         baseY: b(levelObj.y * 2) - (parseFloat(_raw[29] ?? _raw["29"] ?? 0) || 0) * 2,
         zoom: parseFloat(_raw[371] ?? _raw["371"] ?? 1) || 1,
-        previewOpacity: parseFloat(_raw[506] ?? _raw["506"] ?? 0) || 0
+        previewOpacity: parseFloat(_raw[506] ?? _raw["506"] ?? 0) || 0,
+        groups: (triggerBase.groups || []).map((gid) => Number(gid)).filter((gid) => gid > 0)
       };
-      for (const gid of triggerBase.groups || []) {
-        if (gid > 0) this._cameraGuides[gid] = { ...guide };
+      for (const gid of guide.groups) {
+        this._cameraGuides[gid] = guide;
       }
     }
 
@@ -6719,11 +6720,77 @@ window.LevelObject = class LevelObject {
     return center;
   }
 
-  _getCameraGroupCenter(groupId) {
+  _getCameraGuideCenter(groupId) {
     const gid = Number(groupId);
     if (!Number.isFinite(gid) || gid <= 0) return null;
     const guide = this._cameraGuides && this._cameraGuides[gid];
-    if (guide) return { x: guide.x, baseY: guide.baseY };
+    if (!guide) return null;
+    const ids = Array.isArray(guide.groups) && guide.groups.length ? guide.groups : [gid];
+    const offsets = this._groupOffsets;
+    const keyframes = this._groupKeyframeTransforms;
+    const scales = this._groupScales;
+    const rotations = this._groupRotations;
+    let mx = 0, my = 0;
+    const scaleSteps = [];
+    const rotationSteps = [];
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      const off = offsets ? offsets[id] : null;
+      if (off) {
+        mx += Number(off.x) || 0;
+        my += Number(off.y) || 0;
+      }
+      const kf = keyframes ? keyframes[id] : null;
+      if (kf) {
+        mx += Number(kf.dx) || 0;
+        my += Number(kf.dy) || 0;
+        const kfx = Number.isFinite(kf.scaleX) ? kf.scaleX : 1;
+        const kfy = Number.isFinite(kf.scaleY) ? kf.scaleY : 1;
+        if ((kfx !== 1 || kfy !== 1) && Number(kf.centerGroupId) > 0) {
+          const center = this._getGroupCenter(kf.centerGroupId);
+          scaleSteps.push(center.cx, center.cy, kfx, kfy);
+        }
+        const kfRot = Number(kf.rotationRad) || 0;
+        if (kfRot !== 0 && Number(kf.centerGroupId) > 0) {
+          const center = this._getGroupCenter(kf.centerGroupId);
+          rotationSteps.push(center.cx, center.cy, Math.cos(kfRot), Math.sin(kfRot));
+        }
+      }
+      const sc = scales ? scales[id] : null;
+      if (sc) {
+        const scx = Number.isFinite(sc.sx) ? sc.sx : 1;
+        const scy = Number.isFinite(sc.sy) ? sc.sy : 1;
+        if ((scx !== 1 || scy !== 1) && Number(sc.centerGroupId) > 0) {
+          const center = this._getGroupCenter(sc.centerGroupId);
+          scaleSteps.push(center.cx, center.cy, scx, scy);
+        }
+      }
+      const rot = rotations ? rotations[id] : null;
+      if (rot && rot.totalRad !== 0 && Number(rot.centerGroupId) > 0) {
+        const center = this._getGroupCenter(rot.centerGroupId);
+        rotationSteps.push(center.cx, center.cy, Math.cos(rot.totalRad), Math.sin(rot.totalRad));
+      }
+    }
+    let x = guide.x + mx;
+    let baseY = guide.baseY + my;
+    for (let k = 0; k < scaleSteps.length; k += 4) {
+      x = scaleSteps[k] + (x - scaleSteps[k]) * scaleSteps[k + 2];
+      baseY = scaleSteps[k + 1] + (baseY - scaleSteps[k + 1]) * scaleSteps[k + 3];
+    }
+    for (let k = 0; k < rotationSteps.length; k += 4) {
+      const cx = rotationSteps[k], cy = rotationSteps[k + 1];
+      const dx = x - cx, dy = baseY - cy;
+      x = cx + dx * rotationSteps[k + 2] - dy * rotationSteps[k + 3];
+      baseY = cy + dx * rotationSteps[k + 3] + dy * rotationSteps[k + 2];
+    }
+    return { x, baseY };
+  }
+
+  _getCameraGroupCenter(groupId) {
+    const gid = Number(groupId);
+    if (!Number.isFinite(gid) || gid <= 0) return null;
+    const guideCenter = this._getCameraGuideCenter(gid);
+    if (guideCenter) return guideCenter;
     const sprites = this._getUniqueGroupSprites(gid);
     let cx = 0, cy = 0, n = 0;
     for (const spr of sprites) {
@@ -10474,7 +10541,7 @@ window.LevelObject = class LevelObject {
           const cs = (this._getAllGroupSprites ? this._getAllGroupSprites(eff.centerGroup) : (this._getUniqueGroupSprites ? this._getUniqueGroupSprites(eff.centerGroup) : []));
           if (cs.length) { cx = cs[0]._eeWorldX; cy = T - cs[0]._eeBaseY; }
           else {
-            const guide = this._cameraGuides && this._cameraGuides[eff.centerGroup];
+            const guide = this._getCameraGuideCenter ? this._getCameraGuideCenter(eff.centerGroup) : null;
             if (guide) { cx = guide.x; cy = T - guide.baseY; }
           }
         }
