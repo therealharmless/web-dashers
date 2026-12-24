@@ -1730,11 +1730,21 @@ async function runFullLevelKeyframeChecks(page, mode, shotsDir) {
         }))
       };
     };
+    const readStartFire = () => ((lv._groupSprites && lv._groupSprites[44]) || [])
+      .filter(s => s && typeof s.frame?.name === "string" && s.frame.name.startsWith("gj22_anim_28"))
+      .map(s => ({
+        frame: s.frame.name,
+        waiting: !!s._animWaiting,
+        idx: s._animIdx,
+        interval: s._animInterval,
+        inAnim: window._animatedSprites.includes(s)
+      }));
     const out = {
       startX, startY, spriteCount, initCount: init.length,
       endTrigger: endTrigger ? { x: endTrigger.x, y: endTrigger.y } : null,
       steps: 0, animStart: null, midPose: null, midX: null, endPose: null, endX: null,
-      laterStatic: null, laterZoom: null, died: false, diedBeforeAnim: false, stop: null
+      laterStatic: null, laterZoom: null, died: false, diedBeforeAnim: false, stop: null,
+      startFire: { before: null, started: null, advanced: null }
     };
     try {
       for (let i = 0; i < 1400; i++) {
@@ -1751,6 +1761,18 @@ async function runFullLevelKeyframeChecks(page, mode, shotsDir) {
         gs.update(performance.now(), deltaMs);
         out.steps = i + 1;
         const x = gs._playerWorldX;
+        if (!out.startFire.before && x < 700) {
+          out.startFire.before = { x, sprites: readStartFire() };
+        }
+        if (out.startFire.before && !out.startFire.advanced && x > 760 && x < 1400) {
+          const fire = readStartFire();
+          if (!out.startFire.started && fire.length && fire.every(f => !f.waiting && f.inAnim)) {
+            out.startFire.started = { x, sprites: fire };
+          }
+          if (!out.startFire.advanced && fire.some(f => f.idx > 0)) {
+            out.startFire.advanced = { x, sprites: fire };
+          }
+        }
         const anim = (lv._activeKeyframeAnimations || []).find(a => a && a.animationGroup === 518) || null;
         if (st.isDead) {
           out.died = true;
@@ -1824,6 +1846,19 @@ async function runFullLevelKeyframeChecks(page, mode, shotsDir) {
     !!run.laterStatic && run.laterStatic.x > run.endX && Math.abs(run.laterStatic.x - 35550) < 400 &&
     !!run.laterZoom && run.laterZoom.x > run.endX && Math.abs(run.laterZoom.x - 37470) < 400 && run.laterZoom.zoom === 0.7,
     JSON.stringify({ laterStatic: run.laterStatic, laterZoom: run.laterZoom, endX: run.endX }));
+
+  const sf = run.startFire || {};
+  const sfBefore = sf.before?.sprites || [];
+  const sfStarted = sf.started?.sprites || [];
+  const sfAdvanced = sf.advanced?.sprites || [];
+  check(`[${mode}] start-of-Dash fireball 2047 waits on its quiet frame for Animate trigger 1585 at the red orb, then plays`,
+    !!sf.before && sfBefore.length === 2 && sfBefore.some(f => f.frame === "gj22_anim_28_011.png") && sfBefore.some(f => f.frame === "gj22_anim_28_color_011.png") &&
+    sfBefore.every(f => f.waiting && !f.inAnim && f.idx === 0 && Math.abs(f.interval - 125) < 0.01) &&
+    !!sf.started && sf.started.x > 750 && sf.started.x < 1050 &&
+    sfStarted.length === 2 && sfStarted.every(f => !f.waiting && f.inAnim) &&
+    sfStarted.some(f => f.frame === "gj22_anim_28_001.png") && sfStarted.some(f => f.frame === "gj22_anim_28_color_001.png") &&
+    (mode !== "normal" || (!!sf.advanced && sfAdvanced.some(f => /^gj22_anim_28_\d+\.png$/.test(f.frame) && f.idx > 0))),
+    JSON.stringify({ before: sf.before, started: sf.started, advanced: sf.advanced }));
 
   const stoppedAtEnd = !!run.stop && run.stop.x >= 43700 && run.stop.x <= 43900 && !run.died && !run.stop.dead;
   const endModeOk = mode === "normal"

@@ -1029,6 +1029,7 @@ window.LevelObject = class LevelObject {
     this._colorChannelSprites = {};
     this._ground2Tint = 0xffffff;
     this._groupSprites = {};
+    this._animWaitSprites = [];
     this._resetobject = {};
     this._resetremovedobject = {};
     this._groupOffsets = {};
@@ -1558,6 +1559,7 @@ window.LevelObject = class LevelObject {
       return true;
     });
     window._animatedSprites.length = 0;
+    this._animWaitSprites = [];
     this._cullableEmitters = [];
     this._secretCoinRunCollected.clear();
     this._secretCoinCompleted = this._loadSecretCoinProgress();
@@ -4289,10 +4291,23 @@ window.LevelObject = class LevelObject {
 
   const registerAnimatedSprite = (spr, visualDef) => {
     if (!spr || !visualDef?.animFrames?.length) return;
+    const animRaw = levelObj?._raw || {};
     spr._animFrames = visualDef.animFrames;
-    spr._animInterval = visualDef.animInterval || 100;
+    let animInterval = visualDef.animInterval || 100;
+    if (String(animRaw[122] ?? animRaw["122"] ?? "0") === "1") {
+      const animSpeed = parseFloat(animRaw[107] ?? animRaw["107"] ?? "0");
+      if (Number.isFinite(animSpeed) && animSpeed > 0) animInterval = animInterval / animSpeed;
+    }
+    spr._animInterval = animInterval;
     spr._animIdx = 0;
     spr._animScene = scene;
+    if (String(animRaw[123] ?? animRaw["123"] ?? "0") === "1") {
+      spr._animWaiting = true;
+      spr._animRestFrame = visualDef.frame;
+      if (!Array.isArray(this._animWaitSprites)) this._animWaitSprites = [];
+      this._animWaitSprites.push(spr);
+      return;
+    }
     spr._lastAnimSwap = (window._animTimer || 0) - Math.random() * spr._animInterval;
     window._animatedSprites.push(spr);
   };
@@ -7798,6 +7813,7 @@ window.LevelObject = class LevelObject {
   _activateSpawnedGroup(groupId, colorManager) {
     const targetGroup = parseInt(groupId ?? 0, 10);
     if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
+    this._startWaitingAnimations(targetGroup);
 
     const spawnMatches = (list) => (Array.isArray(list) ? list : [])
       .filter(trig => trig && trig.spawnTriggered && this._triggerHasGroup(trig, targetGroup) && !this._isTriggerToggledOff(trig) && this._isTriggerSaveObjectLive(trig.uid));
@@ -8950,9 +8966,56 @@ window.LevelObject = class LevelObject {
     }
   }
 
+  _startWaitingAnimations(groupId) {
+    const targetGroup = parseInt(groupId ?? 0, 10);
+    if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
+    const sprites = this._groupSprites?.[targetGroup];
+    if (!Array.isArray(sprites) || !sprites.length) return;
+    const started = new Set();
+    for (const spr of sprites) {
+      if (!spr || started.has(spr) || !spr._animWaiting || !Array.isArray(spr._animFrames) || !spr._animFrames.length) continue;
+      started.add(spr);
+      spr._animWaiting = false;
+      spr._animIdx = 0;
+      spr._animScene ||= this._scene;
+      spr._lastAnimSwap = window._animTimer || 0;
+      const frameInfo = getAtlasFrame(spr._animScene, spr._animFrames[0]);
+      if (frameInfo) {
+        try { spr.setTexture(frameInfo.atlas, frameInfo.frame); } catch (e) {}
+      }
+      if (Array.isArray(window._animatedSprites) && !window._animatedSprites.includes(spr)) {
+        window._animatedSprites.push(spr);
+      }
+    }
+  }
+
+  _resetWaitingAnimations() {
+    const waitSprites = Array.isArray(this._animWaitSprites) ? this._animWaitSprites : [];
+    if (!waitSprites.length) return;
+    const waitSet = new Set(waitSprites);
+    if (Array.isArray(window._animatedSprites)) {
+      for (let i = window._animatedSprites.length - 1; i >= 0; i--) {
+        if (waitSet.has(window._animatedSprites[i])) window._animatedSprites.splice(i, 1);
+      }
+    }
+    for (const spr of waitSprites) {
+      if (!spr) continue;
+      spr._animWaiting = true;
+      spr._animIdx = 0;
+      spr._lastAnimSwap = 0;
+      if (spr._animRestFrame) {
+        const frameInfo = getAtlasFrame(spr._animScene, spr._animRestFrame);
+        if (frameInfo) {
+          try { spr.setTexture(frameInfo.atlas, frameInfo.frame); } catch (e) {}
+        }
+      }
+    }
+  }
+
   _executeAnimationTrigger(trig) {
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid)) return;
     if (!Number.isFinite(trig.targetGroup) || trig.targetGroup <= 0) return;
+    this._startWaitingAnimations(trig.targetGroup);
     const sprites = this._groupSprites[trig.targetGroup];
     if (!Array.isArray(sprites)) return;
     const records = new Set();
@@ -11283,6 +11346,7 @@ window.LevelObject = class LevelObject {
   }
   resetObjects() {
     this._resetremovedobjects();
+    this._resetWaitingAnimations();
     for (let _0x3d473e of this.objects) {
       if (!_0x3d473e) {
         continue;

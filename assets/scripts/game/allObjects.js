@@ -35420,7 +35420,21 @@ window.allobjects = function() {
     "type": "deco",
     "z": 2,
     "default_z_layer": 5,
-    "default_z_order": 2
+    "default_z_order": 2,
+    "animFrames": [
+      "gj22_anim_28_color_001.png",
+      "gj22_anim_28_color_002.png",
+      "gj22_anim_28_color_003.png",
+      "gj22_anim_28_color_004.png",
+      "gj22_anim_28_color_005.png",
+      "gj22_anim_28_color_006.png",
+      "gj22_anim_28_color_007.png",
+      "gj22_anim_28_color_008.png",
+      "gj22_anim_28_color_009.png",
+      "gj22_anim_28_color_010.png",
+      "gj22_anim_28_color_011.png"
+    ],
+    "animInterval": 75
   },
   "2048": {
     "can_color": true,
