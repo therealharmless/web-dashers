@@ -825,12 +825,21 @@ async function runKeyframeChecks(page, mode, shotsDir) {
         order: String(o._raw?.[374] ?? ""), anim: String(o._raw?.[373] ?? ""), x: o.x, g51: String(o._raw?.[51] ?? "")
       }));
       const addedPointCount = (lv._keyframePoints || []).length;
+      const pageForwardAtEnd = ed._keyframeTimelineSetPage(1);
+      const pageBack = ed._keyframeTimelineSetPage(-1);
+      const afterPageBack = ed._keyframeTimelineGetState();
+      const pageForward = ed._keyframeTimelineSetPage(1);
+      const afterPageForward = ed._keyframeTimelineGetState();
       const deleted = ed._keyframeTimelineDeletePoint();
       const afterDeleteState = ed._keyframeTimelineGetState();
       const afterDeleteAnimCount = (lv._keyframePoints || []).filter(p => p.animId === 0).length;
       ed._keyframeTimelineSetTime(0);
       ed._keyframeTimelineTogglePlay();
-      return { beforeCount, added, afterAddState, newRaw, addedPointCount, deleted, afterDeleteState, afterDeleteAnimCount };
+      return {
+        beforeCount, added, afterAddState, newRaw, addedPointCount,
+        pageForwardAtEnd, pageBack, afterPageBack, pageForward, afterPageForward,
+        deleted, afterDeleteState, afterDeleteAnimCount
+      };
     });
     await page.waitForTimeout(180);
     const playState = await page.evaluate(() => {
@@ -844,7 +853,10 @@ async function runKeyframeChecks(page, mode, shotsDir) {
       addDelete.beforeCount === 10 && addDelete.added === true && addDelete.afterAddState?.pointCount === 11 &&
       addDelete.afterAddState?.selectedIndex === 10 && addDelete.afterAddState.points[10]?.orderIndex === 10 &&
       addDelete.addDeletePointCheck === undefined && addDelete.newRaw.length === 11 && addDelete.newRaw.some(r => r.order === "10" && r.x) &&
-      addDelete.addedPointCount === 11 && addDelete.deleted === true && addDelete.afterDeleteState?.pointCount === 10 &&
+      addDelete.addedPointCount === 11 && addDelete.pageForwardAtEnd === false && addDelete.pageBack === true &&
+      addDelete.afterPageBack?.page === 0 && addDelete.afterPageBack?.selectedIndex === 0 &&
+      addDelete.pageForward === true && addDelete.afterPageForward?.page === 1 && addDelete.afterPageForward?.selectedIndex === 10 &&
+      addDelete.deleted === true && addDelete.afterDeleteState?.pointCount === 10 &&
       addDelete.afterDeleteAnimCount === 10 &&
       playState.playing === true && playState.time > 0.05 && playState.time < playState.total,
       JSON.stringify({ addDelete, playState }));

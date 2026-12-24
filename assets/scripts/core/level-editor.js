@@ -11212,6 +11212,18 @@ class LevelEditor {
     return true;
   }
 
+  _keyframeTimelineSetPage(delta) {
+    const state = this._editorKeyframeTimelinePanel;
+    if (!state) return false;
+    const count = this._getEditorKeyframeTimelineData(state.saveObj).points.length;
+    if (!count) return false;
+    const pageCount = Math.max(1, Math.ceil(count / 10));
+    const curPage = Math.max(0, Math.min(pageCount - 1, parseInt(state.page, 10) || 0));
+    const nextPage = Math.max(0, Math.min(pageCount - 1, curPage + (parseInt(delta, 10) || 0)));
+    if (nextPage === curPage) return false;
+    return this._keyframeTimelineSelect(Math.min(count - 1, nextPage * 10));
+  }
+
   _keyframeTimelineSetTime(time) {
     const state = this._editorKeyframeTimelinePanel;
     if (!state) return false;
@@ -11439,7 +11451,7 @@ class LevelEditor {
     };
     const previewG = this.add.graphics();
     inner.add(previewG);
-    const previewBox = { x: 20, y: -230, w: 530, h: 300 };
+    const previewBox = { x: 20, y: -230, w: 500, h: 284 };
     const rows = [];
     const rowStartY = -215;
     for (let i = 0; i < 10; i++) {
@@ -11453,10 +11465,10 @@ class LevelEditor {
       });
       rows.push({ text, hit });
     }
-    const timeText = this.add.bitmapText(280, 78, "bigFont", "", 22).setOrigin(0.5);
-    const poseText = this.add.bitmapText(280, 132, "bigFont", "", 20).setOrigin(0.5);
+    const timeText = this.add.bitmapText(270, 78, "bigFont", "", 22).setOrigin(0.5);
+    const poseText = this.add.bitmapText(270, 132, "bigFont", "", 20).setOrigin(0.5);
     inner.add([timeText, poseText]);
-    const trackX = 40, trackW = 480, trackY = 102;
+    const trackX = 30, trackW = 480, trackY = 102;
     const track = this.add.rectangle(trackX + trackW / 2, trackY, trackW, 20, 0x000000, 0.55).setOrigin(0.5).setInteractive();
     inner.add(track);
     const scrubKnob = this.add.rectangle(trackX, trackY, 16, 28, 0xffffff, 0.95).setOrigin(0.5);
@@ -11474,12 +11486,8 @@ class LevelEditor {
     makeBtn(-270, 118, 92, "Add", () => { this._keyframeTimelineAddPoint(); });
     makeBtn(-170, 118, 92, "Del", () => { this._keyframeTimelineDeletePoint(); });
     makeBtn(-440, 166, 150, "Auto Group", () => { this._keyframeTimelineAutoGroup(); });
-    makeBtn(-320, 166, 76, "Pg-", () => { state.page = Math.max(0, state.page - 1); state.refresh(); });
-    makeBtn(-235, 166, 76, "Pg+", () => {
-      const count = this._getEditorKeyframeTimelineData(state.saveObj).points.length;
-      state.page = Math.min(Math.max(0, Math.ceil(count / 10) - 1), state.page + 1);
-      state.refresh();
-    });
+    makeBtn(-320, 166, 76, "Pg-", () => { this._keyframeTimelineSetPage(-1); });
+    makeBtn(-235, 166, 76, "Pg+", () => { this._keyframeTimelineSetPage(1); });
     const playBtn = makeBtn(70, 166, 110, "Play", () => { this._keyframeTimelineTogglePlay(); });
     makeBtn(188, 166, 96, "-0.5s", () => { this._keyframeTimelineSetTime(state.time - 0.5); });
     makeBtn(296, 166, 96, "+0.5s", () => { this._keyframeTimelineSetTime(state.time + 0.5); });
@@ -11542,7 +11550,8 @@ class LevelEditor {
       state.points = points;
       if (!points.length) state.selectedIndex = 0;
       else state.selectedIndex = Math.max(0, Math.min(points.length - 1, state.selectedIndex));
-      state.page = Math.max(0, Math.floor(state.selectedIndex / 10));
+      const pageCount = Math.max(1, Math.ceil(points.length / 10));
+      state.page = Math.max(0, Math.min(pageCount - 1, parseInt(state.page, 10) || 0));
       const rawTrig = state.saveObj._raw || {};
       const trig = data.trig || {
         timeMod: parseFloat(rawTrig[520] ?? rawTrig["520"] ?? 0) || 0,
@@ -13152,6 +13161,7 @@ LevelEditor.methodNames = [
   "_getEditorKeyframeTimelineData",
   "_keyframeTimelineGetState",
   "_keyframeTimelineSelect",
+  "_keyframeTimelineSetPage",
   "_keyframeTimelineSetTime",
   "_keyframeTimelineTogglePlay",
   "_keyframeTimelineMove",
