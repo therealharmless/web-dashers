@@ -1958,7 +1958,7 @@ class LevelEditor {
     const _cullZoom = Math.max(0.05, Number(this._camZoom) || 1);
     const _cullViewW = screenWidth / _cullZoom;
     this._level.updateVisibility(this._cameraX + screenWidth / 2 - _cullViewW / 2, _cullViewW);
-    this._level.applyAreaEffects?.();
+    this._level.applyAreaEffects?.(deltaTime / 1000);
     this._level.applyEnterEffects(this._cameraX);
     this._level.applyAreaVisuals?.();
     this._level.updateObjectDebugIds();
@@ -7245,6 +7245,7 @@ class LevelEditor {
     updateList(this._level?._instantCountTriggers);
     updateList(this._level?._itemCompareTriggers);
     updateList(this._level?._collisionTriggers);
+    updateList(this._level?._areaTriggers);
     this._syncEditorToggleOrbColliders(saveObj);
     this._refreshSelectedTriggerTargetLabel();
     this._level?.updateTriggerEditorVisuals?.();
@@ -7286,6 +7287,31 @@ class LevelEditor {
         if (rawKey === "494") trigger.timer = !!enabled;
       }
     };
+    const updateAreaEnterBool = (list) => {
+      if (!Array.isArray(list)) return;
+      for (const trigger of list) {
+        if (!trigger || trigger.uid !== linkedId) continue;
+        if (rawKey === "11") trigger.touchTriggered = !!enabled;
+        if (rawKey === "62") trigger.spawnTriggered = !!enabled;
+        const isEdit = !!trigger.isEditArea || (trigger.kind >= 3011 && trigger.kind <= 3015);
+        const setField = (name) => {
+          if (isEdit) {
+            trigger.fields ||= {};
+            trigger.fields[name] = !!enabled;
+          } else {
+            trigger[name] = !!enabled;
+          }
+        };
+        if (rawKey === "241") setField("xyMode");
+        else if (rawKey === "287") setField("relative");
+        else if (rawKey === "276") setField("inbound");
+        else if (rawKey === "283") setField("twoDir");
+        else if (rawKey === "278") setField("hsvMode");
+        else if (rawKey === "65") setField("mainOnly");
+        else if (rawKey === "66") setField("detailOnly");
+        else if (rawKey === "255" && isEdit) trigger.useEid = !!enabled;
+      }
+    };
     updateList(this._level?._colorTriggers);
     updateList(this._level?._enterEffectTriggers);
     updateList(this._level?._moveTriggers);
@@ -7302,6 +7328,9 @@ class LevelEditor {
     updateList(this._level?._itemCompareTriggers);
     updateList(this._level?._collisionTriggers);
     updateList(this._level?._itemPersistTriggers);
+    updateAreaEnterBool(this._level?._areaTriggers);
+    updateAreaEnterBool(this._level?._activeAreaEffects);
+    updateAreaEnterBool(this._level?._customEnterTriggers);
     this._syncEditorToggleOrbColliders(saveObj);
     this._level?.updateTriggerEditorVisuals?.();
     this._recordEditorHistory();
@@ -8393,6 +8422,8 @@ class LevelEditor {
 
     updateList(this._level?._colorTriggers);
     updateList(this._level?._enterEffectTriggers);
+    updateList(this._level?._areaTriggers);
+    updateList(this._level?._customEnterTriggers);
     updateList(this._level?._moveTriggers);
     updateList(this._level?._alphaTriggers);
     updateList(this._level?._rotateTriggers);
@@ -10341,6 +10372,69 @@ class LevelEditor {
         if (rawKey === "80") trigger.blockA = next;
         else if (rawKey === "95") trigger.blockB = next;
       });
+    } else if ((triggerId >= 3006 && triggerId <= 3015) || triggerId === 3024) {
+      const editAreaNumMap = {
+        "222": ["length", 2], "220": ["offset", 2], "252": ["offsetY", 2],
+        "263": ["modFront", 1], "264": ["modBack", 1], "282": ["deadzone", 1],
+        "218": ["moveDistance", 2], "231": ["moveAngle", 1], "237": ["moveX", 2],
+        "239": ["moveY", 2], "288": ["rFade", 2], "270": ["rotation", 1],
+        "233": ["scaleX", 1], "235": ["scaleY", 1], "286": ["fromOpacity", 1],
+        "275": ["toOpacity", 1], "265": ["tint", 1]
+      };
+      const commonAreaNumMap = {
+        "222": ["length", 2], "220": ["offset", 2], "252": ["offsetY", 2],
+        "263": ["modFront", 1], "264": ["modBack", 1], "282": ["deadzone", 1],
+        "242": ["easeType", 1], "243": ["easeRate", 1], "51": ["targetGroup", 1],
+        "71": ["centerGroup", 1], "538": ["centerSpecial", 1], "225": ["effectId", 1],
+        "341": ["priority", 1]
+      };
+      const kindAreaNumMap = {
+        3006: { "218": ["moveDistance", 2], "231": ["moveAngle", 1], "237": ["moveX", 2], "239": ["moveY", 2], "288": ["rFade", 2] },
+        3007: { "270": ["rotation", 1] },
+        3008: { "233": ["scaleX", 1], "235": ["scaleY", 1] },
+        3009: { "286": ["fromOpacity", 1], "275": ["toOpacity", 1] },
+        3010: { "260": ["tintChannel", 1], "265": ["tint", 1] }
+      };
+      const syncAreaTrigger = (trigger) => {
+        if (!trigger) return;
+        const isEdit = !!trigger.isEditArea || (trigger.kind >= 3011 && trigger.kind <= 3015);
+        if (isEdit) {
+          if (rawKey === "51") trigger.groupId = next;
+          else if (rawKey === "10") trigger.duration = Math.max(0, next);
+          else if (rawKey === "30") trigger.easeType = next;
+          else if (rawKey === "85") trigger.easeRate = next > 0 ? next : 2;
+          else {
+            const spec = editAreaNumMap[rawKey];
+            if (spec) {
+              trigger.fields ||= {};
+              if (Math.abs(next) === 99) delete trigger.fields[spec[0]];
+              else trigger.fields[spec[0]] = next * spec[1];
+            }
+          }
+          return;
+        }
+        if (trigger.kind === 3024) {
+          if (rawKey === "51") trigger.effectId = next;
+          return;
+        }
+        const spec = commonAreaNumMap[rawKey] || (kindAreaNumMap[trigger.kind] && kindAreaNumMap[trigger.kind][rawKey]);
+        if (spec) trigger[spec[0]] = next * spec[1];
+      };
+      syncTrigger(this._level?._areaTriggers, syncAreaTrigger);
+      syncTrigger(this._level?._activeAreaEffects, syncAreaTrigger);
+    } else if ([3017, 3018, 3019, 3020, 3021, 3023].includes(triggerId)) {
+      const enterNumMap = {
+        "344": ["channel", 1], "225": ["effectId", 1], "217": ["mode", 1],
+        "222": ["length", 2], "220": ["offset", 2], "282": ["deadzone", 1],
+        "242": ["easeType", 1], "243": ["easeRate", 1], "35": ["opacity", 1],
+        "260": ["tintChannel", 1], "265": ["tint", 1], "218": ["distance", 2],
+        "231": ["angle", 1], "237": ["moveX", 2], "239": ["moveY", 2],
+        "233": ["scaleX", 1], "235": ["scaleY", 1], "270": ["rotation", 1]
+      };
+      syncTrigger(this._level?._customEnterTriggers, (trigger) => {
+        const spec = trigger && enterNumMap[rawKey];
+        if (spec) trigger[spec[0]] = next * spec[1];
+      });
     }
     saveObj._raw = saveObj._raw || {};
     saveObj._raw[key] = String(next);
@@ -10556,6 +10650,76 @@ class LevelEditor {
           num("To Opacity", 275, { decimal: true }),
           num("Deadzone", 282, { decimal: true })
         ];
+      case 3011:
+        return [
+          num("Duration", 10, { decimal: true }),
+          num("Group ID", 51),
+          bool("Use EffectID", 255),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Offset Y", 252, { decimal: true, signed: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Move Dist", 218, { decimal: true, signed: true }),
+          num("Move Angle", 231, { decimal: true, signed: true }),
+          bool("XY Mode", 241),
+          num("Move X", 237, { decimal: true, signed: true }),
+          num("Move Y", 239, { decimal: true, signed: true })
+        ];
+      case 3012:
+        return [
+          num("Duration", 10, { decimal: true }),
+          num("Group ID", 51),
+          bool("Use EffectID", 255),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Offset Y", 252, { decimal: true, signed: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Rotation", 270, { decimal: true, signed: true }),
+          num("Easing", 30),
+          num("Ease Rate", 85, { decimal: true })
+        ];
+      case 3013:
+        return [
+          num("Duration", 10, { decimal: true }),
+          num("Group ID", 51),
+          bool("Use EffectID", 255),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Offset Y", 252, { decimal: true, signed: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Scale X", 233, { decimal: true }),
+          num("Scale Y", 235, { decimal: true }),
+          num("Easing", 30),
+          num("Ease Rate", 85, { decimal: true })
+        ];
+      case 3014:
+        return [
+          num("Duration", 10, { decimal: true }),
+          num("Group ID", 51),
+          bool("Use EffectID", 255),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Offset Y", 252, { decimal: true, signed: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("From Opacity", 286, { decimal: true }),
+          num("To Opacity", 275, { decimal: true }),
+          num("Easing", 30),
+          num("Ease Rate", 85, { decimal: true })
+        ];
+      case 3015:
+        return [
+          num("Duration", 10, { decimal: true }),
+          num("Group ID", 51),
+          bool("Use EffectID", 255),
+          num("Length", 222, { decimal: true }),
+          num("Offset", 220, { decimal: true, signed: true }),
+          num("Offset Y", 252, { decimal: true, signed: true }),
+          num("Deadzone", 282, { decimal: true }),
+          num("Tint", 265, { decimal: true }),
+          bool("Use HSV", 278),
+          num("Easing", 30),
+          num("Ease Rate", 85, { decimal: true })
+        ];
       case 3010:
         return [
           num("Target Group", 51, { group: true }),
@@ -10674,7 +10838,7 @@ class LevelEditor {
       1914: "Static Camera", 1916: "Offset Trigger", 1931: "End Trigger", 1935: "Time Warp Trigger",
       2015: "Camera Rotate", 2016: "Camera Guide", 2062: "Edge Trigger", 2067: "Scale Trigger",
       2069: "Force Block 01", 2900: "Game Rotate", 2999: "Setup MG", 3006: "Area Move",
-      3007: "Area Rotate", 3008: "Area Scale", 3009: "Area Fade", 3010: "Area Tint", 3017: "Enter Move", 3018: "Enter Rotate", 3019: "Enter Scale", 3020: "Enter Fade", 3021: "Enter Tint", 3023: "Enter Stop", 3024: "Area Stop", 3600: "End Trigger",
+      3007: "Area Rotate", 3008: "Area Scale", 3009: "Area Fade", 3010: "Area Tint", 3011: "Edit Area Move", 3012: "Edit Area Rotate", 3013: "Edit Area Scale", 3014: "Edit Area Fade", 3015: "Edit Area Tint", 3017: "Enter Move", 3018: "Enter Rotate", 3019: "Enter Scale", 3020: "Enter Fade", 3021: "Enter Tint", 3023: "Enter Stop", 3024: "Area Stop", 3600: "End Trigger",
       3645: "Force Block 02", 3662: "Link Visible"
     };
     return names[id] || `Trigger ${id}`;

@@ -3265,6 +3265,7 @@ window.LevelObject = class LevelObject {
         tintChannel: rawInt(260, 0),
         tint: rawNum(265, 0),
         hsvMode: rawStr(278) === "1",
+        hsv: rawStr(278) === "1" && rawStr(49, "").includes("a") ? parseChannelHsv(rawStr(49, "")) : null,
         mainOnly: rawStr(65) === "1",
         detailOnly: rawStr(66) === "1",
         distance: rawNum(218, 0) * 2,
@@ -3278,7 +3279,8 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (Number(levelObj.id) === 3006 || Number(levelObj.id) === 3007 || Number(levelObj.id) === 3008 || Number(levelObj.id) === 3009 || Number(levelObj.id) === 3010 || Number(levelObj.id) === 3024) {
+    const _areaKind = Number(levelObj.id);
+    if ((_areaKind >= 3006 && _areaKind <= 3015) || _areaKind === 3024) {
       const _raw = levelObj._raw || {};
       const rawStr = (key, fallback = "0") => String(_raw[key] ?? _raw[String(key)] ?? fallback);
       const rawNum = (key, fallback = 0) => {
@@ -3290,47 +3292,102 @@ window.LevelObject = class LevelObject {
         return Number.isFinite(n) ? n : fallback;
       };
       const clamp01 = (n) => Math.max(0, Math.min(1, n));
-      const _isStopArea = Number(levelObj.id) === 3024;
-      this._areaTriggers.push({
-        ...triggerBase,
-        x: levelObj.x * 2,
-        y: levelObj.y * 2,
-        touchTriggered: rawStr(11) === "1",
-        kind: Number(levelObj.id),
-        targetGroup: _isStopArea ? 0 : rawInt(51, 0),
-        centerGroup: _isStopArea ? 0 : rawInt(71, 0),
-        centerSpecial: _isStopArea ? 0 : rawInt(538, 0),
-        effectId: _isStopArea ? rawInt(51, 0) : rawInt(225, 0),
-        priority: _isStopArea ? 0 : rawInt(341, 0),
-        length: rawNum(222, 0) * 2,
-        offset: rawNum(220, 0) * 2,
-        offsetY: rawNum(252, 0) * 2,
-        modFront: rawNum(263, 1),
-        modBack: rawNum(264, 1),
-        dirType: rawInt(262, 0),
-        twoDir: rawStr(283) === "1",
-        deadzone: rawNum(282, 0),
-        easeType: rawInt(242, 0),
-        easeRate: rawNum(243, 2),
-        inbound: rawStr(276) === "1",
-        moveDistance: rawNum(218, 0) * 2,
-        moveAngle: rawNum(231, 0),
-        xyMode: rawStr(241) === "1",
-        moveX: rawNum(237, 0) * 2,
-        moveY: rawNum(239, 0) * 2,
-        relative: rawStr(287) === "1",
-        rFade: rawNum(288, 0) * 2,
-        rotation: rawNum(270, 0),
-        scaleX: rawNum(233, 1),
-        scaleY: rawNum(235, 1),
-        fromOpacity: clamp01(rawNum(286, 1)),
-        toOpacity: clamp01(rawNum(275, 1)),
-        tintChannel: rawInt(260, 0),
-        tint: rawNum(265, 0),
-        hsvMode: rawStr(278) === "1",
-        mainOnly: rawStr(65) === "1",
-        detailOnly: rawStr(66) === "1"
-      });
+      const _isStopArea = _areaKind === 3024;
+      const _isEditArea = _areaKind >= 3011 && _areaKind <= 3015;
+      if (_isEditArea) {
+        const hasKey = (key) => _raw[key] !== undefined || _raw[String(key)] !== undefined;
+        const isNa = (n) => !Number.isFinite(n) || Math.abs(n) === 99;
+        const fields = {};
+        const addNumField = (name, key, scale = 1) => {
+          if (!hasKey(key)) return;
+          const n = rawNum(key, NaN);
+          if (!isNa(n)) fields[name] = n * scale;
+        };
+        const addBoolField = (name, key) => {
+          if (!hasKey(key)) return;
+          const s = rawStr(key, "");
+          if (s === "1" || s === "0") fields[name] = s === "1";
+        };
+        addNumField("length", 222, 2);
+        addNumField("offset", 220, 2);
+        addNumField("offsetY", 252, 2);
+        addNumField("modFront", 263);
+        addNumField("modBack", 264);
+        addNumField("deadzone", 282);
+        addNumField("moveDistance", 218, 2);
+        addNumField("moveAngle", 231);
+        addBoolField("xyMode", 241);
+        addNumField("moveX", 237, 2);
+        addNumField("moveY", 239, 2);
+        addNumField("rFade", 288, 2);
+        addNumField("rotation", 270);
+        addNumField("scaleX", 233);
+        addNumField("scaleY", 235);
+        addNumField("fromOpacity", 286);
+        addNumField("toOpacity", 275);
+        addNumField("tint", 265);
+        addBoolField("hsvMode", 278);
+        if (hasKey(49)) {
+          const hsvStr = rawStr(49, "");
+          if (hsvStr.includes("a")) fields.hsv = parseChannelHsv(hsvStr);
+        }
+        this._areaTriggers.push({
+          ...triggerBase,
+          x: levelObj.x * 2,
+          y: levelObj.y * 2,
+          touchTriggered: rawStr(11) === "1",
+          kind: _areaKind,
+          isEditArea: true,
+          duration: Math.max(0, rawNum(10, 0)),
+          groupId: rawInt(51, 0),
+          useEid: rawStr(255) === "1",
+          easeType: rawInt(30, 0),
+          easeRate: rawNum(85, 2) || 2,
+          fields
+        });
+      } else {
+        this._areaTriggers.push({
+          ...triggerBase,
+          x: levelObj.x * 2,
+          y: levelObj.y * 2,
+          touchTriggered: rawStr(11) === "1",
+          kind: _areaKind,
+          targetGroup: _isStopArea ? 0 : rawInt(51, 0),
+          centerGroup: _isStopArea ? 0 : rawInt(71, 0),
+          centerSpecial: _isStopArea ? 0 : rawInt(538, 0),
+          effectId: _isStopArea ? rawInt(51, 0) : rawInt(225, 0),
+          priority: _isStopArea ? 0 : rawInt(341, 0),
+          length: rawNum(222, 0) * 2,
+          offset: rawNum(220, 0) * 2,
+          offsetY: rawNum(252, 0) * 2,
+          modFront: rawNum(263, 1),
+          modBack: rawNum(264, 1),
+          dirType: rawInt(262, 0),
+          twoDir: rawStr(283) === "1",
+          deadzone: rawNum(282, 0),
+          easeType: rawInt(242, 0),
+          easeRate: rawNum(243, 2),
+          inbound: rawStr(276) === "1",
+          moveDistance: rawNum(218, 0) * 2,
+          moveAngle: rawNum(231, 0),
+          xyMode: rawStr(241) === "1",
+          moveX: rawNum(237, 0) * 2,
+          moveY: rawNum(239, 0) * 2,
+          relative: rawStr(287) === "1",
+          rFade: rawNum(288, 0) * 2,
+          rotation: rawNum(270, 0),
+          scaleX: rawNum(233, 1),
+          scaleY: rawNum(235, 1),
+          fromOpacity: clamp01(rawNum(286, 1)),
+          toOpacity: clamp01(rawNum(275, 1)),
+          tintChannel: rawInt(260, 0),
+          tint: rawNum(265, 0),
+          hsvMode: rawStr(278) === "1",
+          hsv: rawStr(278) === "1" && rawStr(49, "").includes("a") ? parseChannelHsv(rawStr(49, "")) : null,
+          mainOnly: rawStr(65) === "1",
+          detailOnly: rawStr(66) === "1"
+        });
+      }
     }
 
     if (levelObj.id === 901) {
@@ -5969,6 +6026,10 @@ window.LevelObject = class LevelObject {
   }
   _executeAreaTrigger(trig) {
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    if (trig.isEditArea || (trig.kind >= 3011 && trig.kind <= 3015)) {
+      this._applyEditAreaTrigger(trig);
+      return;
+    }
     if (!Array.isArray(this._activeAreaEffects)) this._activeAreaEffects = [];
     const list = this._activeAreaEffects;
     if (trig.kind === 3024) {
@@ -5980,12 +6041,103 @@ window.LevelObject = class LevelObject {
       }
       return;
     }
-    if (trig.effectId > 0) {
-      for (let i = list.length - 1; i >= 0; i--) {
-        if (list[i] && list[i].effectId === trig.effectId && (list[i].kind === trig.kind || list[i].kind == null)) list.splice(i, 1);
-      }
+    for (let i = list.length - 1; i >= 0; i--) {
+      const active = list[i];
+      if (!active) continue;
+      const sameEffect = trig.effectId > 0 && active.effectId === trig.effectId && active.kind === trig.kind;
+      const sameTrigger = active.uid !== undefined && active.uid === trig.uid && active.kind === trig.kind;
+      if (sameEffect || sameTrigger) list.splice(i, 1);
     }
-    list.push(trig);
+    list.push({ ...trig, _eeAreaEdits: null });
+  }
+  _editAreaFieldSupported(kind, field) {
+    if (field === "length" || field === "offset" || field === "offsetY" || field === "modFront" || field === "modBack" || field === "deadzone") return true;
+    if (field === "moveDistance" || field === "moveAngle" || field === "xyMode" || field === "moveX" || field === "moveY" || field === "rFade") return kind === 3006;
+    if (field === "rotation") return kind === 3007;
+    if (field === "scaleX" || field === "scaleY") return kind === 3008;
+    if (field === "fromOpacity" || field === "toOpacity") return kind === 3009;
+    if (field === "tint" || field === "hsvMode" || field === "hsv") return kind === 3010;
+    return false;
+  }
+  _applyEditAreaTrigger(trig) {
+    const effects = this._activeAreaEffects;
+    const fields = trig && trig.fields;
+    if (!Array.isArray(effects) || !effects.length || !fields) return;
+    const fieldNames = Object.keys(fields);
+    if (!fieldNames.length) return;
+    const useEid = !!trig.useEid;
+    const targetId = Number(trig.groupId) || 0;
+    const duration = Math.max(0, Number(trig.duration) || 0);
+    const easeType = Number(trig.easeType) || 0;
+    const easeRate = Number(trig.easeRate) > 0 ? Number(trig.easeRate) : 2;
+    for (const eff of effects) {
+      if (!eff || eff.kind < 3006 || eff.kind > 3010) continue;
+      const match = useEid
+        ? (Number(eff.effectId) || 0) === targetId
+        : targetId > 0 && Array.isArray(eff.groups) && eff.groups.includes(targetId);
+      if (!match) continue;
+      if (!eff._eeAreaEdits) eff._eeAreaEdits = {};
+      for (const field of fieldNames) {
+        if (!this._editAreaFieldSupported(eff.kind, field)) continue;
+        const to = fields[field];
+        if (to === undefined) continue;
+        if (field === "xyMode" || field === "hsvMode") {
+          eff[field] = !!to;
+          continue;
+        }
+        if (field === "hsv") {
+          const src = to && typeof to === "object" ? to : null;
+          if (!src) continue;
+          if (duration <= 0) {
+            eff.hsv = { ...src };
+            delete eff._eeAreaEdits.hsv;
+          } else {
+            const from = eff.hsv || { h: 0, s: 1, v: 1, sAdd: false, vAdd: false };
+            eff._eeAreaEdits.hsv = { from: { ...from }, to: { ...src }, elapsed: 0, duration, easeType, easeRate };
+          }
+          continue;
+        }
+        if (duration <= 0) {
+          eff[field] = to;
+          delete eff._eeAreaEdits[field];
+          continue;
+        }
+        const from = Number.isFinite(Number(eff[field])) ? Number(eff[field]) : to;
+        eff._eeAreaEdits[field] = { from, to, elapsed: 0, duration, easeType, easeRate };
+      }
+      if (!Object.keys(eff._eeAreaEdits).length) eff._eeAreaEdits = null;
+    }
+  }
+  _stepAreaEdits(dtSec) {
+    const effects = this._activeAreaEffects;
+    if (!Array.isArray(effects) || !effects.length) return;
+    const dt = Number.isFinite(Number(dtSec)) && Number(dtSec) > 0 ? Number(dtSec) : 0;
+    for (const eff of effects) {
+      const edits = eff && eff._eeAreaEdits;
+      if (!edits) continue;
+      for (const field of Object.keys(edits)) {
+        const track = edits[field];
+        if (!track) continue;
+        track.elapsed += dt;
+        const t = track.duration > 0 ? Math.min(1, track.elapsed / track.duration) : 1;
+        const eased = (typeof Easing !== "undefined" && Easing.sample)
+          ? Easing.sample(track.easeType || 0, track.easeRate > 0 ? track.easeRate : 2, t) : t;
+        if (field === "hsv") {
+          const cur = eff.hsv || { ...track.from };
+          const mix = (a, b) => a + (b - a) * eased;
+          cur.h = mix(track.from.h, track.to.h);
+          cur.s = mix(track.from.s, track.to.s);
+          cur.v = mix(track.from.v, track.to.v);
+          cur.sAdd = track.to.sAdd;
+          cur.vAdd = track.to.vAdd;
+          eff.hsv = cur;
+        } else {
+          eff[field] = track.from + (track.to - track.from) * eased;
+        }
+        if (t >= 1) delete edits[field];
+      }
+      if (!Object.keys(edits).length) eff._eeAreaEdits = null;
+    }
   }
   _executeCustomEnterEffect(trig) {
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
@@ -9614,7 +9766,8 @@ window.LevelObject = class LevelObject {
     }
   }
 
-  applyAreaEffects() {
+  applyAreaEffects(dtSec) {
+    this._stepAreaEdits(dtSec);
     this._restoreAreaVisuals();
     const effects = this._activeAreaEffects;
     const prev = this._areaTintedSprites || (this._areaTintedSprites = new Set());
@@ -9631,13 +9784,18 @@ window.LevelObject = class LevelObject {
       const camY = Number(scene._cameraY ?? 0) || 0;
       const sw = typeof screenWidth === "number" ? screenWidth : 1138;
       const sh = typeof screenHeight === "number" ? screenHeight : 640;
+      const zoom = Math.max(0.05, Number(scene._camZoom) || 1);
+      const viewCenterX = camX + sw / 2;
+      const visibleHalfW = (sw / zoom) / 2 + 200;
+      const viewMinX = viewCenterX - visibleHalfW;
+      const viewMaxX = viewCenterX + visibleHalfW;
       const sorted = effects.slice().sort((a, b) => (Number(b?.priority) || 0) - (Number(a?.priority) || 0));
       for (const eff of sorted) {
         if (!eff) continue;
         const kind = Number(eff.kind) || 0;
         if (kind !== 3010 && kind !== 3006 && kind !== 3007 && kind !== 3008 && kind !== 3009) continue;
         if (!(eff.length > 0) || !(eff.targetGroup > 0)) continue;
-        if (kind === 3010 && (eff.hsvMode || eff.tintChannel <= 0 || !(eff.tint > 0))) continue;
+        if (kind === 3010 && (((!eff.hsvMode) && eff.tintChannel <= 0) || !(eff.tint > 0) || (eff.hsvMode && !eff.hsv))) continue;
         const scaleX = Number.isFinite(eff.scaleX) ? eff.scaleX : 1;
         const scaleY = Number.isFinite(eff.scaleY) ? eff.scaleY : 1;
         if (kind === 3008 && ((scaleX === 1 && scaleY === 1) || (scaleX === 0 && scaleY === 0))) continue;
@@ -9684,9 +9842,24 @@ window.LevelObject = class LevelObject {
         const axis = eff.dirType === 1 ? 1 : eff.dirType === 2 ? 2 : 0;
         const from = Math.max(0, Math.min(1, Number.isFinite(eff.fromOpacity) ? eff.fromOpacity : 1));
         const to = Math.max(0, Math.min(1, Number.isFinite(eff.toOpacity) ? eff.toOpacity : 1));
+        const tintHsv = kind === 3010 && eff.hsvMode ? eff.hsv : null;
+        const tintColor = kind === 3010 && !tintHsv && cm && typeof cm.getColor === "function" ? cm.getColor(eff.tintChannel) : null;
+        let moveDx = 0, moveDy = 0, relativeMove = false;
+        if (kind === 3006 && !eff.xyMode) {
+          if (eff.relative) relativeMove = true;
+          else {
+            const md = eff.moveDistance || 0;
+            if (md !== 0) {
+              const rad = ((eff.moveAngle || 0) - 90) * Math.PI / 180;
+              moveDx = Math.cos(rad) * md;
+              moveDy = Math.sin(rad) * md;
+            }
+          }
+        }
         for (const spr of sprites) {
           if (!spr || !spr.active) continue;
           const sx = spr._eeWorldX;
+          if (!Number.isFinite(sx) || sx < viewMinX || sx > viewMaxX) continue;
           const sy = T - spr._eeBaseY;
           let d;
           if (axis === 1) {
@@ -9713,7 +9886,7 @@ window.LevelObject = class LevelObject {
             const eased = (typeof Easing !== "undefined" && Easing.sample)
               ? Easing.sample(eff.easeType || 0, eff.easeRate > 0 ? eff.easeRate : 2, v) : v;
             const share = Math.max(0, Math.min(1, (eff.tint || 0) * (1 - eased)));
-            if (share > 0) plannedTint.set(spr, { channel: eff.tintChannel, share, mainOnly: !!eff.mainOnly, detailOnly: !!eff.detailOnly });
+            if (share > 0) plannedTint.set(spr, { channel: eff.tintChannel, targetColor: tintColor, share, hsv: tintHsv, mainOnly: !!eff.mainOnly, detailOnly: !!eff.detailOnly });
             continue;
           }
           let info = plannedVis.get(spr);
@@ -9743,7 +9916,7 @@ window.LevelObject = class LevelObject {
             if (eff.xyMode) {
               info.dx += (eff.moveX || 0) * k;
               info.dy += (eff.moveY || 0) * k;
-            } else if (eff.relative) {
+            } else if (relativeMove) {
               const dxc = sx - cx, dyc = sy - cy;
               const dist = Math.sqrt(dxc * dxc + dyc * dyc);
               if (dist > 0) {
@@ -9754,13 +9927,9 @@ window.LevelObject = class LevelObject {
                 info.dx += (dxc / dist) * mag;
                 info.dy += (dyc / dist) * mag;
               }
-            } else {
-              const dist = (eff.moveDistance || 0) * k;
-              if (dist !== 0) {
-                const rad = ((eff.moveAngle || 0) - 90) * Math.PI / 180;
-                info.dx += Math.cos(rad) * dist;
-                info.dy += Math.sin(rad) * dist;
-              }
+            } else if (moveDx !== 0 || moveDy !== 0) {
+              info.dx += moveDx * k;
+              info.dy += moveDy * k;
             }
           }
         }
@@ -9881,9 +10050,8 @@ window.LevelObject = class LevelObject {
     if (!spr || spr._cantColor || (spr._isBlack && !spr._canColor)) return false;
     if (info.mainOnly && spr._eeEnterColorKind !== 1) return false;
     if (info.detailOnly && spr._eeEnterColorKind !== 2) return false;
-    if (!colorManager || typeof colorManager.getColor !== "function") return false;
-    const chColor = colorManager.getColor(info.channel);
-    if (!chColor) return false;
+    let chColor = info.hsv ? null : (info.targetColor || (colorManager && typeof colorManager.getColor === "function" ? colorManager.getColor(info.channel) : null));
+    if (!info.hsv && !chColor) return false;
     const curHex = ((spr.tintTopLeft ?? 0xffffff) >>> 0) & 0xffffff;
     if (!spr._eeAreaTinted) {
       spr._eeAreaTinted = true;
@@ -9891,6 +10059,7 @@ window.LevelObject = class LevelObject {
     }
     const baseHex = spr._eeAreaBaseTint ?? curHex;
     const br = (baseHex >> 16) & 255, bg = (baseHex >> 8) & 255, bb = baseHex & 255;
+    if (info.hsv) chColor = applyChannelHsv({ r: br, g: bg, b: bb }, info.hsv);
     const share = Math.max(0, Math.min(1, info.share));
     const r = Math.round(br + (chColor.r - br) * share);
     const g = Math.round(bg + (chColor.g - bg) * share);
@@ -9910,9 +10079,8 @@ window.LevelObject = class LevelObject {
     if (!spr || spr._cantColor || (spr._isBlack && !spr._canColor)) return;
     if (info.mainOnly && spr._eeEnterColorKind !== 1) return;
     if (info.detailOnly && spr._eeEnterColorKind !== 2) return;
-    if (!colorManager || typeof colorManager.getColor !== "function") return;
-    const chColor = colorManager.getColor(info.channel);
-    if (!chColor) return;
+    let chColor = info.hsv ? null : (colorManager && typeof colorManager.getColor === "function" ? colorManager.getColor(info.channel) : null);
+    if (!info.hsv && !chColor) return;
     const curHex = ((spr.tintTopLeft ?? 0xffffff) >>> 0) & 0xffffff;
     if (!spr._eeEnterTinted) {
       spr._eeEnterTinted = true;
@@ -9920,6 +10088,7 @@ window.LevelObject = class LevelObject {
     }
     const baseHex = spr._eeEnterBaseTint ?? curHex;
     const br = (baseHex >> 16) & 255, bg = (baseHex >> 8) & 255, bb = baseHex & 255;
+    if (info.hsv) chColor = applyChannelHsv({ r: br, g: bg, b: bb }, info.hsv);
     const share = Math.max(0, Math.min(1, info.share));
     const r = Math.round(br + (chColor.r - br) * share);
     const g = Math.round(bg + (chColor.g - bg) * share);
@@ -10061,9 +10230,10 @@ window.LevelObject = class LevelObject {
                   const _edgeOp = Math.max(0, Math.min(1, Number.isFinite(_eff.opacity) ? _eff.opacity : 0));
                   _customOpacity *= _edgeOp + (1 - _edgeOp) * _et;
                 }
-              } else if (_eff.kind === 3021 && !_eff.hsvMode) {
+              } else if (_eff.kind === 3021) {
                 const _share = Math.max(0, Math.min(1, (_eff.tint || 0) * (1 - _t)));
-                if (_share > 0 && _eff.tintChannel > 0) _customTint = { channel: _eff.tintChannel, share: _share, mainOnly: !!_eff.mainOnly, detailOnly: !!_eff.detailOnly };
+                const _hsv = _eff.hsvMode ? _eff.hsv : null;
+                if (_share > 0 && (_hsv || (!_eff.hsvMode && _eff.tintChannel > 0))) _customTint = { channel: _eff.tintChannel, share: _share, hsv: _hsv, mainOnly: !!_eff.mainOnly, detailOnly: !!_eff.detailOnly };
               }
             }
           }
