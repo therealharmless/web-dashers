@@ -1476,6 +1476,7 @@ class LevelEditor {
 
     this._audio.update(deltaTime / 1000);
     deltaTime *= this._level._timeWarp;
+    this._updateAnimatedSprites(deltaTime);
     this._state.mirrored = false;
     this._state2.mirrored = false;
     this._bg.setFlipX(false);

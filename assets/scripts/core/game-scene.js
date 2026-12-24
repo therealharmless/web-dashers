@@ -3521,6 +3521,26 @@ class GameScene extends UIScene {
     this._deltaBuffer = _0x578d1b - _0xd8019e;
     return _0xd8019e * 60;
   }
+  _updateAnimatedSprites(deltaTime) {
+    window._animTimer += deltaTime;
+    if (window.enableLDM) return;
+    for (let _as of window._animatedSprites) {
+      if (!_as || !_as.active || !_as.visible) continue;
+      if (_as._eeCulled || (_as.parentContainer && !_as.parentContainer.visible)) continue;
+      const _asLast = _as._lastAnimSwap || 0;
+      const _asElapsed = window._animTimer - _asLast;
+      if (_asElapsed >= _as._animInterval) {
+        _as._lastAnimSwap = window._animTimer - (_asElapsed % _as._animInterval);
+        _as._animIdx = (_as._animIdx + 1) % _as._animFrames.length;
+        let _fr = getAtlasFrame(_as._animScene, _as._animFrames[_as._animIdx]);
+        if (_fr) {
+          try {
+            _as.setTexture(_fr.atlas, _fr.frame);
+          } catch(e){}
+        }
+      }
+    }
+  }
   update(_0x54fa47, deltaTime) {
     this._restoreMirrorTransforms();
     this._updateBgEffect();
@@ -3933,27 +3953,7 @@ class GameScene extends UIScene {
     this._audio.update(deltaTime / 1000);
     deltaTime *= this._level._timeWarp;
 
-    if (!window.enableLDM) {
-      window._animTimer += deltaTime;
-      for (let _as of window._animatedSprites) {
-        if (!_as || !_as.active || !_as.visible) continue;
-        if (_as._eeCulled || (_as.parentContainer && !_as.parentContainer.visible)) continue;
-        const _asLast = _as._lastAnimSwap || 0;
-        const _asElapsed = window._animTimer - _asLast;
-        if (_asElapsed >= _as._animInterval) {
-          _as._lastAnimSwap = window._animTimer - (_asElapsed % _as._animInterval);
-          _as._animIdx = (_as._animIdx + 1) % _as._animFrames.length;
-          let _fr = getAtlasFrame(_as._animScene, _as._animFrames[_as._animIdx]);
-          if (_fr) {
-            try {
-              _as.setTexture(_fr.atlas, _fr.frame);
-            } catch(e){}
-          }
-        }
-      }
-    } else {
-      window._animTimer += deltaTime;
-    }
+    this._updateAnimatedSprites(deltaTime);
     if (this._level && this._level._sawSprites && !window.enableLDM) {
       const sawTimer = (window._animTimer || 0) / 1000;
       for (let _saw of this._level._sawSprites) {

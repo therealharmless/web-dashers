@@ -1857,7 +1857,7 @@ async function runFullLevelKeyframeChecks(page, mode, shotsDir) {
     !!sf.started && sf.started.x > 750 && sf.started.x < 1050 &&
     sfStarted.length === 2 && sfStarted.every(f => !f.waiting && f.inAnim) &&
     sfStarted.some(f => f.frame === "gj22_anim_28_001.png") && sfStarted.some(f => f.frame === "gj22_anim_28_color_001.png") &&
-    (mode !== "normal" || (!!sf.advanced && sfAdvanced.some(f => /^gj22_anim_28_\d+\.png$/.test(f.frame) && f.idx > 0))),
+    !!sf.advanced && sfAdvanced.some(f => /^gj22_anim_28_\d+\.png$/.test(f.frame) && f.idx > 0),
     JSON.stringify({ before: sf.before, started: sf.started, advanced: sf.advanced }));
 
   const stoppedAtEnd = !!run.stop && run.stop.x >= 43700 && run.stop.x <= 43900 && !run.died && !run.stop.dead;
