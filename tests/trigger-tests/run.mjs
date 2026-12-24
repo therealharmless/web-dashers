@@ -1389,6 +1389,276 @@ async function runKeyframeCameraGuideChecks(page, mode, shotsDir) {
     JSON.stringify({ baseline, mid, fin, centered: [centered(baseline), centered(mid), centered(fin)], camShiftX, camShiftY, expectedCamShiftY }));
 }
 
+async function runKeyframeCameraGuideTransformChecks(page, mode, shotsDir) {
+  const raw = decodeLevelFile();
+  const STRIP = new Set([1913, 1914, 2015, 2062, 1935, 3032, 3033, 1346, 2067, 3006, 3007, 3008, 3009, 3010, 3011, 3012, 3013, 3014, 3015, 3024]);
+  const base = stripRawObjectIds(mode === "editor" ? stripStartPositions(raw) : raw, STRIP);
+  const parts = base.split(";").filter(Boolean);
+  const specs = [
+    { kind: "keyframe scale", baseX: 18000 },
+    { kind: "keyframe rotation", baseX: 18600 },
+    { kind: "scale trigger", baseX: 19200 },
+    { kind: "rotate trigger", baseX: 19800 },
+    { kind: "area move", baseX: 20400 }
+  ];
+  const rigs = specs.map((spec, i) => {
+    const baseX = spec.baseX;
+    return {
+      ...spec,
+      guideGroup: 9300 + i,
+      pivotGroup: 9310 + i,
+      animGroup: 9340 + i,
+      guideX: baseX * 2,
+      guideBaseY: 460 - 1000 * 2,
+      pivotX: (baseX + 50) * 2,
+      pivotBaseY: 460 - 1100 * 2,
+      playerX: baseX * 2 + 100,
+      fireX: baseX * 2 + 400
+    };
+  });
+  const point = (rig, x, y, order, extra = {}) => triggerString(3032, x, y, {
+    373: rig.animGroup, 374: order, 51: rig.guideGroup, 378: 0, 379: 0, 380: 1, 10: 1, 30: 0, 85: 2,
+    ...(order === 0 ? { 57: rig.animGroup } : {}), ...extra
+  });
+  for (const rig of rigs) {
+    const bx = rig.baseX;
+    parts.push(triggerString(2016, bx, 1000, { 57: rig.guideGroup }));
+    parts.push(triggerString(1914, bx + 40, 1000, { 71: rig.guideGroup }));
+    parts.push(keyframeBlock(bx + 50, 1100, rig.pivotGroup));
+    const kfTrig = { 76: rig.animGroup, 51: rig.guideGroup, 520: 1, 521: 1, 545: 1, 522: 1, 523: 1, 546: 1 };
+    if (rig.kind === "keyframe scale" || rig.kind === "keyframe rotation") kfTrig[71] = rig.pivotGroup;
+    parts.push(triggerString(3033, bx + 140, 1000, kfTrig));
+    parts.push(point(rig, bx + 140, 1000, 0));
+    const second = rig.kind === "keyframe scale" ? { 128: 2, 129: 2 } : rig.kind === "keyframe rotation" ? { 6: 90 } : {};
+    parts.push(point(rig, bx + 215, 960, 1, second));
+    if (rig.kind === "scale trigger") {
+      parts.push(triggerString(2067, bx + 180, 1000, { 51: rig.guideGroup, 71: rig.pivotGroup, 150: 2, 151: 2, 10: 0.5, 30: 0, 85: 2 }));
+    } else if (rig.kind === "rotate trigger") {
+      parts.push(triggerString(1346, bx + 180, 1000, { 51: rig.guideGroup, 71: rig.pivotGroup, 68: 90, 69: 0, 70: 0, 10: 0.5, 30: 0, 85: 2 }));
+    } else if (rig.kind === "area move") {
+      parts.push(triggerString(3006, bx - 50, 1000, { 51: rig.guideGroup, 71: rig.pivotGroup, 222: 500, 218: 60, 231: 90, 242: 0, 243: 2, 263: 1, 264: 1, 282: 0, 225: 0, 220: 0, 252: 0, 538: 0 }));
+    }
+  }
+  await launchLevel(page, encodeLevelRaw(`${parts.join(";")};`), mode);
+
+  const readState = (rig) => page.evaluate(({ guideGroup, pivotGroup, animGroup }) => {
+    const gs = window._gameScene;
+    const lv = gs._level;
+    const anim = (lv._activeKeyframeAnimations || []).find(a => a && a.animationGroup === animGroup) || null;
+    const rawGuide = lv._cameraGuides?.[guideGroup] || null;
+    const guideCenter = lv._getCameraGuideCenter ? lv._getCameraGuideCenter(guideGroup) : null;
+    const center = lv._getCameraGroupCenter ? lv._getCameraGroupCenter(guideGroup) : null;
+    const kf = lv._groupKeyframeTransforms?.[guideGroup] || null;
+    const sc = lv._groupScales?.[guideGroup] || null;
+    const rot = lv._groupRotations?.[guideGroup] || null;
+    const area = (lv._activeAreaEffects || []).filter(e => e && Number(e.kind) === 3006 && Number(e.targetGroup) === guideGroup).map(e => ({
+      length: Number(e.length), moveDistance: Number(e.moveDistance), moveAngle: Number(e.moveAngle),
+      centerGroup: Number(e.centerGroup), centerSpecial: Number(e.centerSpecial)
+    }));
+    const pivot = lv._getGroupCenter ? lv._getGroupCenter(pivotGroup) : null;
+    const sw = typeof screenWidth === "number" ? screenWidth : 1138;
+    const sh = typeof screenHeight === "number" ? screenHeight : 640;
+    return {
+      animCount: (lv._activeKeyframeAnimations || []).length,
+      elapsed: anim ? anim.elapsed : null,
+      total: anim?.timeline?.totalDuration ?? null,
+      done: anim ? anim.done : null,
+      targetGroup: anim?.targetGroup ?? null,
+      kf: kf ? {
+        dx: Number(kf.dx) || 0, dy: Number(kf.dy) || 0,
+        rotationRad: Number(kf.rotationRad) || 0,
+        scaleX: Number.isFinite(kf.scaleX) ? kf.scaleX : 1,
+        scaleY: Number.isFinite(kf.scaleY) ? kf.scaleY : 1,
+        centerGroupId: Number(kf.centerGroupId) || 0
+      } : null,
+      groupScale: sc ? { sx: Number.isFinite(sc.sx) ? sc.sx : 1, sy: Number.isFinite(sc.sy) ? sc.sy : 1, centerGroupId: Number(sc.centerGroupId) || 0 } : null,
+      groupRot: rot ? { totalRad: Number(rot.totalRad) || 0, centerGroupId: Number(rot.centerGroupId) || 0 } : null,
+      area,
+      pivot: pivot ? { cx: pivot.cx, cy: pivot.cy } : null,
+      guideRaw: rawGuide ? { x: rawGuide.x, baseY: rawGuide.baseY, groups: rawGuide.groups || null } : null,
+      guideCenter: guideCenter ? { x: guideCenter.x, baseY: guideCenter.baseY } : null,
+      center: center ? { x: center.x, baseY: center.baseY } : null,
+      camX: gs._cameraX,
+      camY: gs._cameraY,
+      screenW: sw,
+      screenH: sh,
+      staticX: !!gs._camStaticX,
+      staticY: !!gs._camStaticY
+    };
+  }, { guideGroup: rig.guideGroup, pivotGroup: rig.pivotGroup, animGroup: rig.animGroup });
+
+  const expectedCenter = (rig, state) => {
+    let x = rig.guideX;
+    let baseY = rig.guideBaseY;
+    const kf = state.kf;
+    if (kf) {
+      x += kf.dx;
+      baseY += kf.dy;
+    }
+    const px = rig.pivotX, py = rig.pivotBaseY;
+    const scales = [];
+    if (kf && kf.centerGroupId === rig.pivotGroup && (kf.scaleX !== 1 || kf.scaleY !== 1)) scales.push([kf.scaleX, kf.scaleY]);
+    if (state.groupScale && state.groupScale.centerGroupId === rig.pivotGroup && (state.groupScale.sx !== 1 || state.groupScale.sy !== 1)) {
+      scales.push([state.groupScale.sx, state.groupScale.sy]);
+    }
+    for (const [sx, sy] of scales) {
+      x = px + (x - px) * sx;
+      baseY = py + (baseY - py) * sy;
+    }
+    const rotations = [];
+    if (kf && kf.centerGroupId === rig.pivotGroup && Math.abs(kf.rotationRad) > 1e-12) rotations.push(kf.rotationRad);
+    if (state.groupRot && state.groupRot.centerGroupId === rig.pivotGroup && Math.abs(state.groupRot.totalRad) > 1e-12) rotations.push(state.groupRot.totalRad);
+    for (const r of rotations) {
+      const dx = x - px, dy = baseY - py;
+      const c = Math.cos(r), s = Math.sin(r);
+      x = px + dx * c - dy * s;
+      baseY = py + dx * s + dy * c;
+    }
+    for (const eff of state.area || []) {
+      const cx = rig.pivotX;
+      const cy = 460 - rig.pivotBaseY;
+      const sx = x, sy = 460 - baseY;
+      const d = Math.hypot(sx - cx, sy - cy);
+      const v = Math.max(0, Math.min(1, d / eff.length));
+      const k = 1 - v;
+      const rad = ((eff.moveAngle || 0) - 90) * Math.PI / 180;
+      x += Math.cos(rad) * eff.moveDistance * k;
+      baseY -= Math.sin(rad) * eff.moveDistance * k;
+    }
+    return { x, baseY };
+  };
+
+  const pinPlayer = (rig, x) => page.evaluate(({ x, y }) => {
+    clearInterval(window.__guideHoldTimer);
+    const gs = window._gameScene;
+    const pin = () => {
+      gs._playerWorldX = x;
+      if (gs._state) {
+        gs._state.y = y;
+        gs._state.lastY = y;
+        gs._state.yVelocity = 0;
+      }
+    };
+    pin();
+    window.__guideHoldTimer = setInterval(pin, 25);
+  }, { x, y: 7000 });
+
+  for (const rig of rigs) {
+    await pinPlayer(rig, rig.playerX);
+    await page.waitForFunction(({ guideGroup, animGroup, kind }) => {
+      const gs = window._gameScene;
+      const lv = gs?._level;
+      if (!gs || !lv) return false;
+      if (!gs._camStaticX || !gs._camStaticY) return false;
+      const center = lv._getCameraGroupCenter?.(guideGroup);
+      if (!center) return false;
+      if (kind === "area move") {
+        if (!(lv._activeAreaEffects || []).some(e => e && Number(e.kind) === 3006 && Number(e.targetGroup) === guideGroup)) return false;
+      } else if ((lv._activeKeyframeAnimations || []).some(a => a && a.animationGroup === animGroup)) {
+        return false;
+      }
+      const sw = typeof screenWidth === "number" ? screenWidth : 1138;
+      const sh = typeof screenHeight === "number" ? screenHeight : 640;
+      const yWorld = window.__triggerTestMode === "editor" ? (gs._cameraY + sh / 2) : (sh / 2 - gs._cameraY);
+      return Math.abs((gs._cameraX + sw / 2) - center.x) < 2 && Math.abs(yWorld - center.baseY) < 2;
+    }, { guideGroup: rig.guideGroup, animGroup: rig.animGroup, kind: rig.kind }, { timeout: 6000 });
+    const baseline = await readState(rig);
+    await pinPlayer(rig, rig.fireX);
+    if (rig.kind === "scale trigger") {
+      await page.waitForFunction(({ group }) => {
+        const s = window._gameScene?._level?._groupScales?.[group];
+        return !!s && s.sx > 1.3 && s.sx < 1.9;
+      }, { group: rig.guideGroup }, { timeout: 6000 });
+    } else if (rig.kind === "rotate trigger") {
+      await page.waitForFunction(({ group }) => {
+        const r = window._gameScene?._level?._groupRotations?.[group];
+        return !!r && r.totalRad > 0.5 && r.totalRad < 1.3;
+      }, { group: rig.guideGroup }, { timeout: 6000 });
+    } else {
+      await page.waitForFunction(({ animGroup }) => {
+        const lv = window._gameScene?._level;
+        const anim = (lv?._activeKeyframeAnimations || []).find(a => a && a.animationGroup === animGroup);
+        return !!anim && anim.elapsed >= 0.35 && anim.done === false;
+      }, { animGroup: rig.animGroup }, { timeout: 6000 });
+    }
+    const mid = await readState(rig);
+    await page.waitForFunction(({ animGroup, guideGroup, kind }) => {
+      const lv = window._gameScene?._level;
+      const anim = (lv?._activeKeyframeAnimations || []).find(a => a && a.animationGroup === animGroup);
+      if (!anim || anim.done !== true) return false;
+      if (kind === "scale trigger") {
+        const s = lv._groupScales?.[guideGroup];
+        return !!s && Math.abs(s.sx - 2) < 1e-6 && Math.abs(s.sy - 2) < 1e-6;
+      }
+      if (kind === "rotate trigger") {
+        const r = lv._groupRotations?.[guideGroup];
+        return !!r && Math.abs(r.totalRad - Math.PI / 2) < 1e-4;
+      }
+      return true;
+    }, { animGroup: rig.animGroup, guideGroup: rig.guideGroup, kind: rig.kind }, { timeout: 8000 });
+    await page.waitForTimeout(120);
+    const fin = await readState(rig);
+    await page.evaluate(() => {
+      clearInterval(window.__guideHoldTimer);
+      window.__guideHoldTimer = null;
+    });
+
+    const baseExp = expectedCenter(rig, baseline);
+    const midExp = expectedCenter(rig, mid);
+    const finExp = expectedCenter(rig, fin);
+    const isKfScale = rig.kind === "keyframe scale";
+    const isKfRot = rig.kind === "keyframe rotation";
+    const isArea = rig.kind === "area move";
+    const centered = (s) => {
+      if (!s || !s.center) return false;
+      const yWorld = mode === "editor" ? (s.camY + s.screenH / 2) : (s.screenH / 2 - s.camY);
+      return Math.abs((s.camX + s.screenW / 2) - s.center.x) < 2 && Math.abs(yWorld - s.center.baseY) < 2;
+    };
+    const near = (actual, expected, tol = 0.5) => !!actual && Math.abs(actual.x - expected.x) < tol && Math.abs(actual.baseY - expected.baseY) < tol;
+    const guideOk = (s) => !!s.guideRaw && Math.abs(s.guideRaw.x - rig.guideX) < 0.01 && Math.abs(s.guideRaw.baseY - rig.guideBaseY) < 0.01 &&
+      Array.isArray(s.guideRaw.groups) && s.guideRaw.groups.includes(rig.guideGroup);
+    const centerMatch = (s) => !!s.guideCenter && !!s.center && Math.abs(s.guideCenter.x - s.center.x) < 0.01 && Math.abs(s.guideCenter.baseY - s.center.baseY) < 0.01;
+    const pivotOk = !!baseline.pivot && Math.abs(baseline.pivot.cx - rig.pivotX) < 0.01 && Math.abs(baseline.pivot.cy - rig.pivotBaseY) < 0.01;
+    const baselineOk = guideOk(baseline) && centered(baseline) && centerMatch(baseline) && near(baseline.center, baseExp);
+    const midOk = centered(mid) && centerMatch(mid) && near(mid.center, midExp);
+    const finOk = centered(fin) && centerMatch(fin) && near(fin.center, finExp) && guideOk(fin);
+    const kfOk = !!fin.kf && fin.done === true && Math.abs(fin.total - 1) < 1e-6 && fin.targetGroup === rig.guideGroup &&
+      Math.abs(fin.kf.dx - 150) < 0.01 && Math.abs(fin.kf.dy - 80) < 0.01;
+    const kfScaleOk = isKfScale
+      ? Math.abs(fin.kf.scaleX - 2) < 1e-6 && Math.abs(fin.kf.scaleY - 2) < 1e-6 && fin.kf.centerGroupId === rig.pivotGroup
+      : Math.abs(fin.kf.scaleX - 1) < 1e-6 && Math.abs(fin.kf.scaleY - 1) < 1e-6 &&
+        fin.kf.centerGroupId === (isKfRot ? rig.pivotGroup : 0);
+    const kfRotOk = isKfRot
+      ? Math.abs(fin.kf.rotationRad - Math.PI / 2) < 1e-4 && fin.kf.centerGroupId === rig.pivotGroup
+      : Math.abs(fin.kf.rotationRad) < 1e-6;
+    const trigOk = rig.kind === "scale trigger"
+      ? !!fin.groupScale && fin.groupScale.sx === 2 && fin.groupScale.sy === 2 && fin.groupScale.centerGroupId === rig.pivotGroup
+      : rig.kind === "rotate trigger"
+        ? !!fin.groupRot && Math.abs(fin.groupRot.totalRad - Math.PI / 2) < 1e-4 && fin.groupRot.centerGroupId === rig.pivotGroup
+        : isArea
+          ? fin.area.length === 1 && Math.abs(fin.area[0].moveDistance - 120) < 0.01 && Math.abs(fin.area[0].moveAngle - 90) < 0.01 &&
+            Math.abs(fin.area[0].length - 1000) < 0.01 && fin.area[0].centerGroup === rig.pivotGroup
+          : true;
+    const midProgressOk = isKfScale
+      ? (!!mid.kf && mid.done === false && mid.kf.scaleX > 1.1 && mid.kf.scaleX < 1.95 && mid.kf.centerGroupId === rig.pivotGroup)
+      : isKfRot
+        ? (!!mid.kf && mid.done === false && mid.kf.rotationRad > 0.3 && mid.kf.rotationRad < 1.45 && mid.kf.centerGroupId === rig.pivotGroup)
+        : rig.kind === "scale trigger"
+          ? (!!mid.groupScale && mid.groupScale.sx > 1.1 && mid.groupScale.sx < 1.95 && mid.done === false)
+          : rig.kind === "rotate trigger"
+            ? (!!mid.groupRot && mid.groupRot.totalRad > 0.25 && mid.groupRot.totalRad < 1.45 && mid.done === false)
+            : (isArea && mid.done === false && mid.elapsed > 0.3 && mid.elapsed < 0.9);
+    const camShiftX = fin.camX - baseline.camX;
+    const camShiftY = fin.camY - baseline.camY;
+    const expShiftX = finExp.x - baseExp.x;
+    const expShiftY = mode === "editor" ? (finExp.baseY - baseExp.baseY) : -(finExp.baseY - baseExp.baseY);
+    const camShiftOk = Math.abs(camShiftX - expShiftX) < 2 && Math.abs(camShiftY - expShiftY) < 2;
+    check(`[${mode}] keyframe camera guide handles ${rig.kind}`,
+      pivotOk && baselineOk && midOk && finOk && midProgressOk && kfOk && kfScaleOk && kfRotOk && trigOk && camShiftOk,
+      JSON.stringify({ rig, baseline, mid, fin, baseExp, midExp, finExp, camShiftX, camShiftY, expShiftX, expShiftY, midProgressOk, kfOk, kfScaleOk, kfRotOk, trigOk }));
+  }
+}
+
 async function runSyntheticChecks(page, mode, shotsDir) {
   const synthetic = encodeLevelRaw(buildSyntheticRaw(decodeLevelFile()));
   await launchLevel(page, synthetic, mode);
@@ -1878,6 +2148,7 @@ async function main() {
       await runKeyframeGameplayChecks(page, mode, shotsDir);
       await runKeyframeContactChecks(page, mode, shotsDir);
       await runKeyframeCameraGuideChecks(page, mode, shotsDir);
+      await runKeyframeCameraGuideTransformChecks(page, mode, shotsDir);
     }
   } catch (err) {
     check("test runner", false, String(err && err.stack || err));

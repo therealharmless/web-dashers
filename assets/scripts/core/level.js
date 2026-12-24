@@ -6720,7 +6720,7 @@ window.LevelObject = class LevelObject {
     return center;
   }
 
-  _getCameraGuideCenter(groupId) {
+  _getCameraGuideCenter(groupId, skipAreaMoves = false) {
     const gid = Number(groupId);
     if (!Number.isFinite(gid) || gid <= 0) return null;
     const guide = this._cameraGuides && this._cameraGuides[gid];
@@ -6782,6 +6782,92 @@ window.LevelObject = class LevelObject {
       const dx = x - cx, dy = baseY - cy;
       x = cx + dx * rotationSteps[k + 2] - dy * rotationSteps[k + 3];
       baseY = cy + dx * rotationSteps[k + 3] + dy * rotationSteps[k + 2];
+    }
+    if (!skipAreaMoves) {
+      const effects = this._activeAreaEffects;
+      if (Array.isArray(effects) && effects.length) {
+        const scene = this._scene || {};
+        const state = scene._state;
+        const state2 = scene._state2;
+        const sw = typeof screenWidth === "number" ? screenWidth : 1138;
+        const sh = typeof screenHeight === "number" ? screenHeight : 640;
+        const camX = Number(this._cameraXRef?.value ?? this._cameraXRef?._v ?? scene._cameraX ?? 0) || 0;
+        const camY = Number(scene._cameraY ?? 0) || 0;
+        let areaDx = 0, areaDy = 0;
+        for (let e = 0; e < effects.length; e++) {
+          const eff = effects[e];
+          if (!eff || Number(eff.kind) !== 3006) continue;
+          if (!(eff.length > 0) || !(eff.targetGroup > 0)) continue;
+          if (!ids.includes(Number(eff.targetGroup))) continue;
+          if (!eff.xyMode && !(eff.moveDistance) && !eff.relative) continue;
+          let cx = 0, cy = 0;
+          const sp = eff.centerSpecial | 0;
+          if (sp !== 0) {
+            const halfW = sw / 2, halfH = sh / 2;
+            if (sp === -1) { cx = Number(scene._playerWorldX ?? 0) || 0; cy = Number(state?.y ?? 0) || 0; }
+            else if (sp === -2) { cx = Number(scene._player2WorldX ?? scene._playerWorldX ?? 0) || 0; cy = Number(state2?.y ?? state?.y ?? 0) || 0; }
+            else if (sp === -3) { cx = camX + halfW; cy = T - (halfH - camY); }
+            else if (sp === -4) { cx = camX; cy = T - (sh - camY); }
+            else if (sp === -5) { cx = camX; cy = T - (halfH - camY); }
+            else if (sp === -6) { cx = camX; cy = T - (0 - camY); }
+            else if (sp === -7) { cx = camX + halfW; cy = T - (sh - camY); }
+            else if (sp === -8) { cx = camX + halfW; cy = T - (0 - camY); }
+            else if (sp === -9) { cx = camX + sw; cy = T - (sh - camY); }
+            else if (sp === -10) { cx = camX + sw; cy = T - (halfH - camY); }
+            else if (sp === -11) { cx = camX + sw; cy = T - (0 - camY); }
+          } else if (eff.centerGroup > 0) {
+            const cs = this._getAllGroupSprites ? this._getAllGroupSprites(eff.centerGroup) : (this._getUniqueGroupSprites ? this._getUniqueGroupSprites(eff.centerGroup) : []);
+            if (cs.length) { cx = cs[0]._eeWorldX; cy = T - cs[0]._eeBaseY; }
+            else {
+              const centerGuide = this._getCameraGuideCenter(eff.centerGroup, true);
+              if (centerGuide) { cx = centerGuide.x; cy = T - centerGuide.baseY; }
+            }
+          }
+          cx += eff.offset || 0;
+          cy += eff.offsetY || 0;
+          const sx = x, sy = T - baseY;
+          const modFront = eff.twoDir ? -Math.abs(Number.isFinite(eff.modFront) ? eff.modFront : 1) : (Number.isFinite(eff.modFront) ? eff.modFront : 1);
+          const modBack = Number.isFinite(eff.modBack) ? eff.modBack : 1;
+          const axis = eff.dirType === 1 ? 1 : eff.dirType === 2 ? 2 : 0;
+          let d;
+          if (axis === 1) { const rd = sx - cx; d = rd * (rd < 0 ? modFront : modBack); }
+          else if (axis === 2) { const rd = sy - cy; d = rd * (rd < 0 ? modFront : modBack); }
+          else { const ddx = sx - cx, ddy = sy - cy; d = Math.sqrt(ddx * ddx + ddy * ddy); }
+          const ratio = d / eff.length;
+          let v;
+          const dz = Number(eff.deadzone) || 0;
+          if (dz === 0 || dz >= 1) v = ratio >= 1 ? 1 : ratio <= 0 ? 0 : ratio;
+          else { const tv = (ratio - dz) / (1 - dz); v = tv >= 1 ? 1 : tv <= 0 ? 0 : tv; }
+          if (eff.inbound) v = 1 - v;
+          if (v >= 1) continue;
+          const eased = (typeof Easing !== "undefined" && Easing.sample) ? Easing.sample(eff.easeType || 0, eff.easeRate > 0 ? eff.easeRate : 2, v) : v;
+          const k = 1 - eased;
+          if (eff.xyMode) {
+            areaDx += (eff.moveX || 0) * k;
+            areaDy += (eff.moveY || 0) * k;
+          } else if (eff.relative) {
+            const dxc = sx - cx, dyc = sy - cy;
+            const dist = Math.sqrt(dxc * dxc + dyc * dyc);
+            if (dist > 0) {
+              const md = eff.moveDistance || 0;
+              const rf = eff.rFade || 0;
+              let mag = md * k;
+              if (rf > 0 && dist < rf) mag *= dist / rf;
+              areaDx += (dxc / dist) * mag;
+              areaDy += (dyc / dist) * mag;
+            }
+          } else {
+            const md = eff.moveDistance || 0;
+            if (md !== 0) {
+              const rad = ((eff.moveAngle || 0) - 90) * Math.PI / 180;
+              areaDx += Math.cos(rad) * md * k;
+              areaDy += Math.sin(rad) * md * k;
+            }
+          }
+        }
+        x += areaDx;
+        baseY -= areaDy;
+      }
     }
     return { x, baseY };
   }
