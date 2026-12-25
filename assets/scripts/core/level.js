@@ -6735,6 +6735,46 @@ window.LevelObject = class LevelObject {
     return center;
   }
 
+  // Shared Area Move (3006) offset math. Returns the screen-space { dx, dy } move for a
+  // sprite at (sx, sy) from one Area Move effect with center (cx, cy), or null if the
+  // effect does not move it. Both the camera guide lookup and the Area effect pass call
+  // this so the formula lives in one place.
+  _getAreaMoveDelta(eff, sx, sy, cx, cy) {
+    const modFront = eff.twoDir ? -Math.abs(Number.isFinite(eff.modFront) ? eff.modFront : 1) : (Number.isFinite(eff.modFront) ? eff.modFront : 1);
+    const modBack = Number.isFinite(eff.modBack) ? eff.modBack : 1;
+    const axis = eff.dirType === 1 ? 1 : eff.dirType === 2 ? 2 : 0;
+    let d;
+    if (axis === 1) { const rd = sx - cx; d = rd * (rd < 0 ? modFront : modBack); }
+    else if (axis === 2) { const rd = sy - cy; d = rd * (rd < 0 ? modFront : modBack); }
+    else { const ddx = sx - cx, ddy = sy - cy; d = Math.sqrt(ddx * ddx + ddy * ddy); }
+    const ratio = d / eff.length;
+    let v;
+    const dz = Number(eff.deadzone) || 0;
+    if (dz === 0 || dz >= 1) v = ratio >= 1 ? 1 : ratio <= 0 ? 0 : ratio;
+    else { const tv = (ratio - dz) / (1 - dz); v = tv >= 1 ? 1 : tv <= 0 ? 0 : tv; }
+    if (eff.inbound) v = 1 - v;
+    if (v >= 1) return null;
+    const eased = (typeof Easing !== "undefined" && Easing.sample) ? Easing.sample(eff.easeType || 0, eff.easeRate > 0 ? eff.easeRate : 2, v) : v;
+    const k = 1 - eased;
+    if (eff.xyMode) {
+      return { dx: (eff.moveX || 0) * k, dy: (eff.moveY || 0) * k };
+    }
+    if (eff.relative) {
+      const dxc = sx - cx, dyc = sy - cy;
+      const dist = Math.sqrt(dxc * dxc + dyc * dyc);
+      if (!(dist > 0)) return { dx: 0, dy: 0 };
+      const md = eff.moveDistance || 0;
+      const rf = eff.rFade || 0;
+      let mag = md * k;
+      if (rf > 0 && dist < rf) mag *= dist / rf;
+      return { dx: (dxc / dist) * mag, dy: (dyc / dist) * mag };
+    }
+    const md = eff.moveDistance || 0;
+    if (md === 0) return { dx: 0, dy: 0 };
+    const rad = ((eff.moveAngle || 0) - 90) * Math.PI / 180;
+    return { dx: Math.cos(rad) * md * k, dy: Math.sin(rad) * md * k };
+  }
+
   _getCameraGuideCenter(groupId, skipAreaMoves = false) {
     const gid = Number(groupId);
     if (!Number.isFinite(gid) || gid <= 0) return null;
@@ -6841,44 +6881,10 @@ window.LevelObject = class LevelObject {
           cx += eff.offset || 0;
           cy += eff.offsetY || 0;
           const sx = x, sy = T - baseY;
-          const modFront = eff.twoDir ? -Math.abs(Number.isFinite(eff.modFront) ? eff.modFront : 1) : (Number.isFinite(eff.modFront) ? eff.modFront : 1);
-          const modBack = Number.isFinite(eff.modBack) ? eff.modBack : 1;
-          const axis = eff.dirType === 1 ? 1 : eff.dirType === 2 ? 2 : 0;
-          let d;
-          if (axis === 1) { const rd = sx - cx; d = rd * (rd < 0 ? modFront : modBack); }
-          else if (axis === 2) { const rd = sy - cy; d = rd * (rd < 0 ? modFront : modBack); }
-          else { const ddx = sx - cx, ddy = sy - cy; d = Math.sqrt(ddx * ddx + ddy * ddy); }
-          const ratio = d / eff.length;
-          let v;
-          const dz = Number(eff.deadzone) || 0;
-          if (dz === 0 || dz >= 1) v = ratio >= 1 ? 1 : ratio <= 0 ? 0 : ratio;
-          else { const tv = (ratio - dz) / (1 - dz); v = tv >= 1 ? 1 : tv <= 0 ? 0 : tv; }
-          if (eff.inbound) v = 1 - v;
-          if (v >= 1) continue;
-          const eased = (typeof Easing !== "undefined" && Easing.sample) ? Easing.sample(eff.easeType || 0, eff.easeRate > 0 ? eff.easeRate : 2, v) : v;
-          const k = 1 - eased;
-          if (eff.xyMode) {
-            areaDx += (eff.moveX || 0) * k;
-            areaDy += (eff.moveY || 0) * k;
-          } else if (eff.relative) {
-            const dxc = sx - cx, dyc = sy - cy;
-            const dist = Math.sqrt(dxc * dxc + dyc * dyc);
-            if (dist > 0) {
-              const md = eff.moveDistance || 0;
-              const rf = eff.rFade || 0;
-              let mag = md * k;
-              if (rf > 0 && dist < rf) mag *= dist / rf;
-              areaDx += (dxc / dist) * mag;
-              areaDy += (dyc / dist) * mag;
-            }
-          } else {
-            const md = eff.moveDistance || 0;
-            if (md !== 0) {
-              const rad = ((eff.moveAngle || 0) - 90) * Math.PI / 180;
-              areaDx += Math.cos(rad) * md * k;
-              areaDy += Math.sin(rad) * md * k;
-            }
-          }
+          const delta = this._getAreaMoveDelta(eff, sx, sy, cx, cy);
+          if (!delta) continue;
+          areaDx += delta.dx;
+          areaDy += delta.dy;
         }
         x += areaDx;
         baseY -= areaDy;
@@ -10703,23 +10709,23 @@ window.LevelObject = class LevelObject {
         const to = Math.max(0, Math.min(1, Number.isFinite(eff.toOpacity) ? eff.toOpacity : 1));
         const tintHsv = kind === 3010 && eff.hsvMode ? eff.hsv : null;
         const tintColor = kind === 3010 && !tintHsv && cm && typeof cm.getColor === "function" ? cm.getColor(eff.tintChannel) : null;
-        let moveDx = 0, moveDy = 0, relativeMove = false;
-        if (kind === 3006 && !eff.xyMode) {
-          if (eff.relative) relativeMove = true;
-          else {
-            const md = eff.moveDistance || 0;
-            if (md !== 0) {
-              const rad = ((eff.moveAngle || 0) - 90) * Math.PI / 180;
-              moveDx = Math.cos(rad) * md;
-              moveDy = Math.sin(rad) * md;
-            }
-          }
-        }
         for (const spr of sprites) {
           if (!spr || !spr.active) continue;
           const sx = spr._eeWorldX;
           if (!Number.isFinite(sx) || sx < viewMinX || sx > viewMaxX) continue;
           const sy = T - spr._eeBaseY;
+          if (kind === 3006) {
+            const delta = this._getAreaMoveDelta(eff, sx, sy, cx, cy);
+            if (!delta) continue;
+            let moveInfo = plannedVis.get(spr);
+            if (!moveInfo) {
+              moveInfo = { dx: 0, dy: 0, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, fadeStrength: -1, fadeFrom: 1, fadeTo: 1, fadeV: 0 };
+              plannedVis.set(spr, moveInfo);
+            }
+            moveInfo.dx += delta.dx;
+            moveInfo.dy += delta.dy;
+            continue;
+          }
           let d;
           if (axis === 1) {
             const rd = sx - cx;
@@ -10771,25 +10777,6 @@ window.LevelObject = class LevelObject {
             info.scaleY *= 1 + (scaleY - 1) * k;
           } else if (kind === 3007) {
             info.rotation += eff.rotation * k;
-          } else if (kind === 3006) {
-            if (eff.xyMode) {
-              info.dx += (eff.moveX || 0) * k;
-              info.dy += (eff.moveY || 0) * k;
-            } else if (relativeMove) {
-              const dxc = sx - cx, dyc = sy - cy;
-              const dist = Math.sqrt(dxc * dxc + dyc * dyc);
-              if (dist > 0) {
-                const md = eff.moveDistance || 0;
-                const rf = eff.rFade || 0;
-                let mag = md * k;
-                if (rf > 0 && dist < rf) mag *= dist / rf;
-                info.dx += (dxc / dist) * mag;
-                info.dy += (dyc / dist) * mag;
-              }
-            } else if (moveDx !== 0 || moveDy !== 0) {
-              info.dx += moveDx * k;
-              info.dy += moveDy * k;
-            }
           }
         }
       }
