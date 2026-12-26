@@ -505,6 +505,182 @@ async function runSpawnLoopChecks(page, mode, shotsDir) {
   }
 }
 
+async function runRealStopChecks(page, mode, shotsDir) {
+  const raw = decodeLevelFile();
+  const real = encodeLevelRaw(mode === "editor" ? stripStartPositions(raw) : raw);
+  await launchLevel(page, real, mode);
+
+  const parsed = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const stops = (lv._stopTriggers || []).map(t => ({
+      x: t.x,
+      target: t.targetGroup,
+      spawn: !!t.spawnTriggered,
+      touch: !!t.touchTriggered,
+      groups: (t.groups || []).slice().sort((a, b) => a - b)
+    })).sort((a, b) => a.x - b.x);
+    const lists = [
+      lv._spawnTriggers, lv._moveTriggers, lv._rotateTriggers, lv._scaleTriggers, lv._alphaTriggers,
+      lv._stopTriggers, lv._pulseTriggers, lv._areaTriggers, lv._keyframeTriggers, lv._touchTriggers,
+      lv._pickupTriggers, lv._itemCompareTriggers, lv._gradientTriggers, lv._customEnterTriggers
+    ].filter(Array.isArray);
+    const guard = stops.map(stop => {
+      const carriers = lists.flat().filter(t => t && Array.isArray(t.groups) && t.groups.includes(stop.target));
+      const carrierGroups = new Set();
+      for (const c of carriers) for (const g of c.groups || []) carrierGroups.add(g);
+      const laterSpawns = (lv._spawnTriggers || []).filter(s => {
+        if (!s || s.spawnTriggered || s.x <= stop.x + 1) return false;
+        const tg = Number(s.targetGroup) || 0;
+        return carrierGroups.has(tg);
+      });
+      return { x: stop.x, target: stop.target, carriers: carriers.length, laterSpawns: laterSpawns.length };
+    });
+    return { stops, guard };
+  });
+  const stopSig = parsed.stops.map(s => `${Math.round(s.x)}:${s.target}:${s.touch ? "t" : "f"}:${s.spawn ? 1 : 0}:${s.groups.length ? s.groups.join(".") : "-"}`).join(",");
+  const expStops = "4050:36:t:0:-,5850:275:f:0:-,6450:543:f:1:540.545,13950:36:f:0:-,16890:293:f:0:-,30582:535:f:1:534,31290:394:t:0:-,31470:378:f:0:-,31530:535:f:0:-,39270:489:f:0:-,39870:402:f:0:-,42810:490:f:1:491";
+  const noLaterSpawns = parsed.guard.every(g => g.laterSpawns === 0);
+  check(`[${mode}] real Dash parses 12 sorted Stop 1616 triggers and no stopped group needs a later spawn`,
+    parsed.stops.length === 12 && stopSig === expStops && noLaterSpawns,
+    JSON.stringify({ stopSig, guard: parsed.guard }));
+
+  const run = await page.evaluate(({ mode }) => {
+    const gs = window._gameScene;
+    const lv = gs._level;
+    const loop = gs.game.loop;
+    loop.stop();
+    const fired = [];
+    const counts = () => ({
+      move: (lv._activeMoveTweens || []).length,
+      rotate: (lv._activeRotateTweens || []).length,
+      scale: (lv._activeScaleTweens || []).length,
+      followY: (lv._activeFollowPlayerYTweens || []).length,
+      follow: (lv._activeFollowTweens || []).length
+    });
+    const matchCounts = (g) => {
+      const has = (t) => t && t.trig && (t.trig.targetGroup === g || lv._triggerHasGroup(t.trig, g));
+      return {
+        move: (lv._activeMoveTweens || []).filter(has).length,
+        rotate: (lv._activeRotateTweens || []).filter(has).length,
+        scale: (lv._activeScaleTweens || []).filter(has).length,
+        followY: (lv._activeFollowPlayerYTweens || []).filter(has).length,
+        follow: (lv._activeFollowTweens || []).filter(has).length
+      };
+    };
+    let act490 = 0;
+    const origAct = lv._activateSpawnedGroup.bind(lv);
+    lv._activateSpawnedGroup = function (groupId, colorManager) {
+      if (Number(groupId) === 490) act490++;
+      return origAct(groupId, colorManager);
+    };
+    const origStop = lv._executeStopTrigger.bind(lv);
+    lv._executeStopTrigger = function (trig) {
+      const before = counts();
+      const beforeMatch = matchCounts(trig.targetGroup);
+      origStop(trig);
+      const after = counts();
+      const afterMatch = matchCounts(trig.targetGroup);
+      fired.push({
+        x: trig.x, target: trig.targetGroup, own: (trig.groups || []).slice(),
+        spawn: !!trig.spawnTriggered, touch: !!trig.touchTriggered,
+        playerX: Math.round(gs._playerWorldX), playerY: Math.round(gs._state?.y ?? 0),
+        before, beforeMatch, after, afterMatch,
+        stopped: [...(lv._stoppedTriggerGroups || [])]
+      });
+    };
+    const out = {
+      fired, steps: 0, lastX: 0, held: 0, won: false, endReq: false, dead: false, playtest: true,
+      act490AtStop: null, act490End: null, pending490End: null, pendingLoopEnd: null, tail: []
+    };
+    let stop490 = false;
+    let post = 0;
+    try {
+      for (let i = 0; i < 1600; i++) {
+        const x0 = gs._playerWorldX;
+        const st = gs._state || {};
+        if (x0 >= 3900 && x0 <= 4120) { st.y = 1110; st.lastY = 1110; st.yVelocity = 0; }
+        else if (x0 >= 6250 && x0 <= 6480) { st.y = 390; st.lastY = 390; st.yVelocity = 0; }
+        else if (x0 >= 30450 && x0 <= 31320) { st.y = 1230; st.lastY = 1230; st.yVelocity = 0; }
+        if (x0 >= 42812 && !stop490) {
+          gs._playerWorldX = 42820;
+          st.y = 30; st.lastY = 30; st.yVelocity = 0;
+          out.held++;
+        }
+        if (stop490) post++;
+        gs.update(performance.now(), 250);
+        out.steps = i + 1;
+        out.lastX = gs._playerWorldX;
+        if (!stop490 && fired.some(f => f.target === 490)) {
+          stop490 = true;
+          out.act490AtStop = act490;
+        }
+        if (stop490 && post <= 6) {
+          out.tail.push({
+            post, act490,
+            pending490: (lv._activeSpawnDelays || []).filter(p => p.targetGroup === 490).length,
+            stopped490: (lv._stoppedTriggerGroups || []).has(490)
+          });
+        }
+        if (gs._levelWon || lv.endLevelRequested || st.isDead || (mode === "editor" && !gs._editorPlaytestActive && i > 2)) {
+          out.won = !!gs._levelWon;
+          out.endReq = !!lv.endLevelRequested;
+          out.dead = !!st.isDead;
+          out.playtest = !!gs._editorPlaytestActive;
+          break;
+        }
+      }
+    } finally {
+      try {
+        if (mode === "normal" && (gs._levelWon || lv.endLevelRequested)) gs._restartLevel();
+      } catch (err) {}
+      loop.wake();
+      if (typeof loop.resetDelta === "function") loop.resetDelta();
+    }
+    out.act490End = act490;
+    out.pending490End = (lv._activeSpawnDelays || []).filter(p => p.targetGroup === 490).length;
+    out.pendingLoopEnd = (lv._activeSpawnDelays || []).filter(p => p.targetGroup === 400 || p.targetGroup === 401).length;
+    out.stoppedEnd = [...(lv._stoppedTriggerGroups || [])];
+    return out;
+  }, { mode });
+
+  const firedSig = run.fired.map(f => `${Math.round(f.x)}:${f.target}`).join(",");
+  const expFired = "4050:36,5850:275,6450:543,13950:36,16890:293,31290:394,31470:378,31530:535,39270:489,39870:402,42810:490";
+  const afterClean = run.fired.every(f =>
+    f.afterMatch.move === 0 && f.afterMatch.rotate === 0 && f.afterMatch.scale === 0 &&
+    f.afterMatch.followY === 0 && f.afterMatch.follow === 0 &&
+    f.stopped.includes(f.target));
+  const onlyOwnStopped = run.fired.every(f =>
+    f.before.move - f.after.move === f.beforeMatch.move &&
+    f.before.rotate - f.after.rotate === f.beforeMatch.rotate &&
+    f.before.scale - f.after.scale === f.beforeMatch.scale &&
+    f.before.followY - f.after.followY === f.beforeMatch.followY &&
+    f.before.follow - f.after.follow === f.beforeMatch.follow);
+  const activeStops = [4050, 5850, 6450, 39870].every(x => {
+    const f = run.fired.find(e => Math.abs(e.x - x) < 1);
+    return !!f && f.beforeMatch.move > 0 && f.afterMatch.move === 0;
+  });
+  const stop490 = run.fired.find(f => Math.abs(f.x - 42810) < 1 && f.target === 490);
+  const tailOk = run.tail.length >= 3 && run.tail[0].stopped490 &&
+    run.tail[run.tail.length - 1].pending490 === 0 &&
+    run.tail.filter(s => s.post >= 2).every(s => s.act490 === run.act490End && s.pending490 === 0);
+  const stop490Ok = !!stop490 && stop490.spawn && stop490.own.includes(491) && run.act490AtStop !== null &&
+    run.act490End - run.act490AtStop <= 1 && run.pending490End === 0 && tailOk;
+  check(`[${mode}] real Dash Stops stop only their own active tweens and Stop 490 ends the 490 spawn loop`,
+    firedSig === expFired && afterClean && onlyOwnStopped && activeStops && stop490Ok,
+    JSON.stringify({ firedSig, afterClean, onlyOwnStopped, activeStops, stop490Ok, act490AtStop: run.act490AtStop, act490End: run.act490End, pending490End: run.pending490End, tail: run.tail, fired: run.fired.map(f => ({ x: f.x, target: f.target, own: f.own, before: f.before, beforeMatch: f.beforeMatch, afterMatch: f.afterMatch })) }));
+
+  const endModeOk = mode === "normal"
+    ? run.won === true && run.endReq === true && run.dead === false && run.lastX > 43700
+    : run.playtest === false && run.dead === false && run.lastX > 43700;
+  check(`[${mode}] real Dash still reaches the End after the other Stop triggers fire`,
+    endModeOk && run.pendingLoopEnd === 0 && !run.dead,
+    JSON.stringify({ won: run.won, endReq: run.endReq, dead: run.dead, playtest: run.playtest, lastX: run.lastX, steps: run.steps, held: run.held, pendingLoopEnd: run.pendingLoopEnd, stoppedEnd: run.stoppedEnd }));
+
+  if (shotsDir) {
+    await page.screenshot({ path: path.join(shotsDir, `realstops_${mode}.png`) });
+  }
+}
+
 async function runKeyframeChecks(page, mode, shotsDir) {
   const raw = decodeLevelFile();
   const real = encodeLevelRaw(mode === "editor" ? stripStartPositions(raw) : raw);
@@ -1522,7 +1698,7 @@ async function runKeyframeCameraGuideChecks(page, mode, shotsDir) {
 
 async function runKeyframeCameraGuideTransformChecks(page, mode, shotsDir) {
   const raw = decodeLevelFile();
-  const STRIP = new Set([1913, 1914, 2015, 2062, 1935, 3032, 3033, 1346, 1268, 901, 2067, 3006, 3007, 3008, 3009, 3010, 3011, 3012, 3013, 3014, 3015, 3024]);
+  const STRIP = new Set([1913, 1914, 2015, 2062, 1935, 3032, 3033, 1346, 2067, 3006, 3007, 3008, 3009, 3010, 3011, 3012, 3013, 3014, 3015, 3024]);
   const base = stripRawObjectIds(mode === "editor" ? stripStartPositions(raw) : raw, STRIP);
   const parts = base.split(";").filter(Boolean);
   const specs = [
@@ -2487,6 +2663,7 @@ async function main() {
     for (const mode of ["normal", "editor"]) {
       await runRealChecks(page, mode, shotsDir);
       await runSpawnLoopChecks(page, mode, shotsDir);
+      await runRealStopChecks(page, mode, shotsDir);
       await runSyntheticChecks(page, mode, shotsDir);
       await runKeyframeChecks(page, mode, shotsDir);
       await runKeyframeGameplayChecks(page, mode, shotsDir);
