@@ -1391,7 +1391,7 @@ async function runKeyframeCameraGuideChecks(page, mode, shotsDir) {
 
 async function runKeyframeCameraGuideTransformChecks(page, mode, shotsDir) {
   const raw = decodeLevelFile();
-  const STRIP = new Set([1913, 1914, 2015, 2062, 1935, 3032, 3033, 1346, 2067, 3006, 3007, 3008, 3009, 3010, 3011, 3012, 3013, 3014, 3015, 3024]);
+  const STRIP = new Set([1913, 1914, 2015, 2062, 1935, 3032, 3033, 1346, 1268, 901, 2067, 3006, 3007, 3008, 3009, 3010, 3011, 3012, 3013, 3014, 3015, 3024]);
   const base = stripRawObjectIds(mode === "editor" ? stripStartPositions(raw) : raw, STRIP);
   const parts = base.split(";").filter(Boolean);
   const specs = [
