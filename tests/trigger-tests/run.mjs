@@ -555,7 +555,9 @@ async function runRealStopChecks(page, mode, shotsDir) {
       rotate: (lv._activeRotateTweens || []).length,
       scale: (lv._activeScaleTweens || []).length,
       followY: (lv._activeFollowPlayerYTweens || []).length,
-      follow: (lv._activeFollowTweens || []).length
+      follow: (lv._activeFollowTweens || []).length,
+      gradient: (lv._activeGradients || []).length,
+      area: (lv._activeAreaEffects || []).length
     });
     const matchCounts = (g) => {
       const has = (t) => t && t.trig && (t.trig.targetGroup === g || lv._triggerHasGroup(t.trig, g));
@@ -564,7 +566,9 @@ async function runRealStopChecks(page, mode, shotsDir) {
         rotate: (lv._activeRotateTweens || []).filter(has).length,
         scale: (lv._activeScaleTweens || []).filter(has).length,
         followY: (lv._activeFollowPlayerYTweens || []).filter(has).length,
-        follow: (lv._activeFollowTweens || []).filter(has).length
+        follow: (lv._activeFollowTweens || []).filter(has).length,
+        gradient: (lv._activeGradients || []).filter(e => lv._triggerHasGroup(e, g)).length,
+        area: (lv._activeAreaEffects || []).filter(e => lv._triggerHasGroup(e, g)).length
       };
     };
     let act490 = 0;
@@ -648,26 +652,35 @@ async function runRealStopChecks(page, mode, shotsDir) {
   const afterClean = run.fired.every(f =>
     f.afterMatch.move === 0 && f.afterMatch.rotate === 0 && f.afterMatch.scale === 0 &&
     f.afterMatch.followY === 0 && f.afterMatch.follow === 0 &&
+    f.afterMatch.gradient === 0 && f.afterMatch.area === 0 &&
     f.stopped.includes(f.target));
   const onlyOwnStopped = run.fired.every(f =>
     f.before.move - f.after.move === f.beforeMatch.move &&
     f.before.rotate - f.after.rotate === f.beforeMatch.rotate &&
     f.before.scale - f.after.scale === f.beforeMatch.scale &&
     f.before.followY - f.after.followY === f.beforeMatch.followY &&
-    f.before.follow - f.after.follow === f.beforeMatch.follow);
+    f.before.follow - f.after.follow === f.beforeMatch.follow &&
+    f.before.gradient - f.after.gradient === f.beforeMatch.gradient &&
+    f.before.area - f.after.area === f.beforeMatch.area);
   const activeStops = [4050, 5850, 6450, 39870].every(x => {
     const f = run.fired.find(e => Math.abs(e.x - x) < 1);
     return !!f && f.beforeMatch.move > 0 && f.afterMatch.move === 0;
-  });
+  }) && (() => {
+    const f = run.fired.find(e => Math.abs(e.x - 16890) < 1);
+    return !!f && f.beforeMatch.gradient > 0 && f.afterMatch.gradient === 0;
+  })() && (() => {
+    const f = run.fired.find(e => Math.abs(e.x - 39270) < 1);
+    return !!f && f.beforeMatch.area > 0 && f.afterMatch.area === 0;
+  })();
   const stop490 = run.fired.find(f => Math.abs(f.x - 42810) < 1 && f.target === 490);
   const tailOk = run.tail.length >= 3 && run.tail[0].stopped490 &&
     run.tail[run.tail.length - 1].pending490 === 0 &&
     run.tail.filter(s => s.post >= 2).every(s => s.act490 === run.act490End && s.pending490 === 0);
   const stop490Ok = !!stop490 && stop490.spawn && stop490.own.includes(491) && run.act490AtStop !== null &&
     run.act490End - run.act490AtStop <= 1 && run.pending490End === 0 && tailOk;
-  check(`[${mode}] real Dash Stops stop only their own active tweens and Stop 490 ends the 490 spawn loop`,
+  check(`[${mode}] real Dash Stops stop only their own active effects and Stop 490 ends the 490 spawn loop`,
     firedSig === expFired && afterClean && onlyOwnStopped && activeStops && stop490Ok,
-    JSON.stringify({ firedSig, afterClean, onlyOwnStopped, activeStops, stop490Ok, act490AtStop: run.act490AtStop, act490End: run.act490End, pending490End: run.pending490End, tail: run.tail, fired: run.fired.map(f => ({ x: f.x, target: f.target, own: f.own, before: f.before, beforeMatch: f.beforeMatch, afterMatch: f.afterMatch })) }));
+    JSON.stringify({ firedSig, afterClean, onlyOwnStopped, activeStops, stop490Ok, act490AtStop: run.act490AtStop, act490End: run.act490End, pending490End: run.pending490End, tail: run.tail, fired: run.fired.map(f => ({ x: f.x, target: f.target, own: f.own, before: f.before, beforeMatch: f.beforeMatch, after: f.after, afterMatch: f.afterMatch })) }));
 
   const endModeOk = mode === "normal"
     ? run.won === true && run.endReq === true && run.dead === false && run.lastX > 43700

@@ -8651,6 +8651,10 @@ window.LevelObject = class LevelObject {
     this._activeScaleTweens = this._activeScaleTweens.filter(anim => !isStoppedTween(anim));
     this._activeFollowPlayerYTweens = this._activeFollowPlayerYTweens.filter(anim => !isStoppedTween(anim));
     this._activeFollowTweens = this._activeFollowTweens.filter(anim => !isStoppedTween(anim));
+    this._activeGradients = (this._activeGradients || []).filter(g => !this._triggerHasGroup(g, targetGroup));
+    if (Array.isArray(this._activeAreaEffects)) {
+      this._activeAreaEffects = this._activeAreaEffects.filter(eff => !this._triggerHasGroup(eff, targetGroup));
+    }
   }
 
   checkStopTriggers(playerX) {
