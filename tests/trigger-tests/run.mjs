@@ -374,6 +374,137 @@ async function runRealChecks(page, mode, shotsDir) {
   }
 }
 
+async function runSpawnLoopChecks(page, mode, shotsDir) {
+  const raw = decodeLevelFile();
+  const real = encodeLevelRaw(mode === "editor" ? stripStartPositions(raw) : raw);
+  await launchLevel(page, real, mode);
+
+  const parsed = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    const spawns = lv._spawnTriggers || [];
+    const sorted = spawns.every((t, i) => i === 0 || spawns[i - 1].x <= t.x);
+    const loopSpawns = spawns.filter(t => lv._triggerHasGroup(t, 402));
+    const loopMoves = (lv._moveTriggers || []).filter(t => lv._triggerHasGroup(t, 402));
+    const stop = (lv._stopTriggers || []).find(t => t.targetGroup === 402);
+    return {
+      total: spawns.length,
+      sorted,
+      loopSpawns: loopSpawns.map(t => ({ x: t.x, target: t.targetGroup, spawnTriggered: t.spawnTriggered, delay: t.delay })),
+      loopMoves: loopMoves.map(t => ({ x: t.x, target: t.targetGroup, duration: t.duration, offsetY: t.offsetY })),
+      stop: stop ? { x: stop.x, targetGroup: stop.targetGroup } : null,
+      stoppedCount: lv._stoppedTriggerGroups?.size || 0
+    };
+  });
+  const loopSpawnsOk = parsed.loopSpawns.length === 4 &&
+    parsed.loopSpawns.filter(t => !t.spawnTriggered).map(t => `${t.x}:${t.target}`).sort().join(",") === "37050:400,37050:401" &&
+    parsed.loopSpawns.filter(t => t.spawnTriggered).map(t => `${t.x}:${t.target}:${t.delay}`).sort().join(",") === "37228:401:0,37712:400:0";
+  const loopMovesOk = parsed.loopMoves.length === 4 &&
+    parsed.loopMoves.map(t => `${t.x}:${t.target}:${t.duration}:${t.offsetY}`).sort().join(",") === "37050:29:0.1:-12,37050:30:0.5:-12,37146:29:0.1:12,37382:30:0.5:12";
+  check(`[${mode}] real Dash spawn triggers are sorted and the x 37050 loop is parsed with its Stop 402`,
+    parsed.sorted && loopSpawnsOk && loopMovesOk && !!parsed.stop && Math.abs(parsed.stop.x - 39870) < 1 && parsed.stoppedCount === 0,
+    JSON.stringify(parsed));
+
+  await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    window.__spawnLoopProbe = { total: 0, byTick: [] };
+    const orig = lv._activateSpawnedGroup.bind(lv);
+    lv._activateSpawnedGroup = function (...args) {
+      const probe = window.__spawnLoopProbe;
+      probe.total++;
+      const tick = this._scene?._physicsTick || 0;
+      const last = probe.byTick[probe.byTick.length - 1];
+      if (last && last.tick === tick) last.n++;
+      else probe.byTick.push({ tick, n: 1 });
+      return orig(...args);
+    };
+  });
+  const holdAt = async (x, ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      await page.evaluate((worldX) => {
+        window._gameScene._playerWorldX = worldX;
+      }, x);
+      await page.waitForTimeout(40);
+    }
+  };
+
+  await holdAt(37060, 700);
+  await page.evaluate(() => {
+    window.__spawnLoopProbe.byTick = [];
+    window.__spawnLoopProbe.start = window.__spawnLoopProbe.total;
+  });
+  await holdAt(37060, 600);
+  const running = await page.evaluate(() => {
+    const gs = window._gameScene;
+    const lv = gs._level;
+    const loopTweens = (lv._activeMoveTweens || []).filter(t => t && t.trig && (t.trig.groups || []).includes(402));
+    const probe = window.__spawnLoopProbe;
+    return {
+      x: gs._playerWorldX,
+      loopTweens: loopTweens.length,
+      group29: loopTweens.filter(t => t.trig.targetGroup === 29).length,
+      group30: loopTweens.filter(t => t.trig.targetGroup === 30).length,
+      allTweens: (lv._activeMoveTweens || []).length,
+      activations: probe.total - probe.start,
+      maxPerTick: probe.byTick.reduce((m, e) => Math.max(m, e.n), 0),
+      ticks: probe.byTick.length,
+      stopped: [...(lv._stoppedTriggerGroups || [])],
+      pendingLoop: (lv._activeSpawnDelays || []).filter(p => p.targetGroup === 400 || p.targetGroup === 401).length
+    };
+  });
+  check(`[${mode}] real Dash spawn loop at x 37050 runs once per tick without tween pileup`,
+    running.loopTweens > 0 && running.group29 > 0 && running.group30 > 0 &&
+    running.allTweens < 1200 && running.activations > 0 && running.maxPerTick > 0 && running.maxPerTick <= 4 &&
+    !running.stopped.includes(402) && running.pendingLoop <= 2,
+    JSON.stringify(running));
+
+  await holdAt(39950, 500);
+  const stopStart = await page.evaluate(() => window.__spawnLoopProbe.total);
+  await holdAt(39950, 400);
+  const stopped = await page.evaluate((startTotal) => {
+    const lv = window._gameScene._level;
+    const loopTweens = (lv._activeMoveTweens || []).filter(t => t && t.trig && (t.trig.groups || []).includes(402));
+    return {
+      loopTweens: loopTweens.length,
+      stopped: [...(lv._stoppedTriggerGroups || [])],
+      activationsAfter: window.__spawnLoopProbe.total - startTotal,
+      pendingLoop: (lv._activeSpawnDelays || []).filter(p => p.targetGroup === 400 || p.targetGroup === 401).length
+    };
+  }, stopStart);
+  check(`[${mode}] real Stop 1616 at x 39870 stops the group 402 spawn loop`,
+    stopped.loopTweens === 0 && stopped.stopped.includes(402) && stopped.activationsAfter === 0 && stopped.pendingLoop === 0,
+    JSON.stringify(stopped));
+
+  await page.evaluate((mode) => {
+    const gs = window._gameScene;
+    gs._playerWorldX = 0;
+    if (gs._state) {
+      gs._state.y = 30;
+      gs._state.lastY = 30;
+      gs._state.yVelocity = 0;
+    }
+    if (mode === "normal") gs._restartLevel();
+    else gs._levelEditor._resetEditorPlaytestLevelState();
+  }, mode);
+  await page.waitForTimeout(200);
+  const reset = await page.evaluate(() => {
+    const lv = window._gameScene._level;
+    return {
+      stopped: (lv._stoppedTriggerGroups || []).size,
+      spawnIdx: lv._spawnTriggerIdx,
+      pending: (lv._activeSpawnDelays || []).length,
+      loopTweens: (lv._activeMoveTweens || []).filter(t => t && t.trig && (t.trig.groups || []).includes(402)).length
+    };
+  });
+  check(`[${mode}] spawn loop reset clears Stop and pending spawns`,
+    reset.stopped === 0 && reset.spawnIdx === 0 && reset.pending === 0 && reset.loopTweens === 0,
+    JSON.stringify(reset));
+
+  if (shotsDir) {
+    await page.screenshot({ path: path.join(shotsDir, `spawnloop_${mode}.png`) });
+  }
+}
+
 async function runKeyframeChecks(page, mode, shotsDir) {
   const raw = decodeLevelFile();
   const real = encodeLevelRaw(mode === "editor" ? stripStartPositions(raw) : raw);
@@ -2355,6 +2486,7 @@ async function main() {
 
     for (const mode of ["normal", "editor"]) {
       await runRealChecks(page, mode, shotsDir);
+      await runSpawnLoopChecks(page, mode, shotsDir);
       await runSyntheticChecks(page, mode, shotsDir);
       await runKeyframeChecks(page, mode, shotsDir);
       await runKeyframeGameplayChecks(page, mode, shotsDir);

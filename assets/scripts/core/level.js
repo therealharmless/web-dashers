@@ -934,6 +934,7 @@ window.LevelObject = class LevelObject {
     this._stopTriggers = [];
     this._stopTriggerIdx = 0;
     this._touchStopTriggerActivated = new Set();
+    this._stoppedTriggerGroups = new Set();
     this._followPlayerYTriggers = [];
     this._followPlayerYTriggerIdx = 0;
     this._activeFollowPlayerYTweens = [];
@@ -5344,6 +5345,7 @@ window.LevelObject = class LevelObject {
     this._customEnterTriggers.sort((a, b) => a.x - b.x);
     this._areaTriggers.sort((a, b) => a.x - b.x);
     this._moveTriggers.sort((a, b) => a.x - b.x);
+    this._spawnTriggers.sort((a, b) => a.x - b.x);
     this._alphaTriggers.sort((a, b) => a.x - b.x);
     this._rotateTriggers.sort((a, b) => a.x - b.x);
     this._stopTriggers.sort((a, b) => a.x - b.x);
@@ -5520,6 +5522,16 @@ window.LevelObject = class LevelObject {
     if (!off || !Array.isArray(groups)) return false;
     for (let i = 0; i < groups.length; i++) {
       if (off[groups[i]]) return true;
+    }
+    return false;
+  }
+  _isTriggerStopped(trig) {
+    const stopped = this._stoppedTriggerGroups;
+    if (!stopped || !stopped.size) return false;
+    const groups = trig?.groups;
+    if (!Array.isArray(groups)) return false;
+    for (let i = 0; i < groups.length; i++) {
+      if (stopped.has(groups[i])) return true;
     }
     return false;
   }
@@ -7789,7 +7801,7 @@ window.LevelObject = class LevelObject {
   }
 
   _queueSpawnTrigger(trig) {
-    if (!trig || !this._isTriggerSaveObjectLive(trig.uid)) return;
+    if (!trig || this._isTriggerStopped(trig) || !this._isTriggerSaveObjectLive(trig.uid)) return;
     const targetGroup = parseInt(trig.targetGroup ?? 0, 10);
     if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
     const baseDelay = Math.max(0, Number(trig.delay) || 0);
@@ -7822,7 +7834,7 @@ window.LevelObject = class LevelObject {
     this._startWaitingAnimations(targetGroup);
 
     const spawnMatches = (list) => (Array.isArray(list) ? list : [])
-      .filter(trig => trig && trig.spawnTriggered && this._triggerHasGroup(trig, targetGroup) && !this._isTriggerToggledOff(trig) && this._isTriggerSaveObjectLive(trig.uid));
+      .filter(trig => trig && trig.spawnTriggered && this._triggerHasGroup(trig, targetGroup) && !this._isTriggerStopped(trig) && !this._isTriggerToggledOff(trig) && this._isTriggerSaveObjectLive(trig.uid));
 
     for (const trig of spawnMatches(this._colorTriggers)) {
       if (colorManager && typeof colorManager.triggerColor === "function") {
@@ -7884,26 +7896,21 @@ window.LevelObject = class LevelObject {
   }
 
   stepSpawnTriggers(dt, colorManager) {
-    let i = 0;
-    let guard = 0;
-    while (i < this._activeSpawnDelays.length && guard++ < 256) {
-      const item = this._activeSpawnDelays[i];
+    const pending = this._activeSpawnDelays;
+    if (!pending || !pending.length) return;
+    const due = [];
+    const waiting = [];
+    for (let i = 0; i < pending.length; i++) {
+      const item = pending[i];
       item.elapsed += dt;
-      if (item.elapsed >= item.delay) {
-        this._activeSpawnDelays.splice(i, 1);
-        this._activateSpawnedGroup(item.targetGroup, colorManager);
-      } else {
-        i++;
-      }
-      if (i >= this._activeSpawnDelays.length) {
-        for (let k = 0; k < this._activeSpawnDelays.length; k++) {
-          const pending = this._activeSpawnDelays[k];
-          if (pending && pending.delay <= pending.elapsed) {
-            i = 0;
-            break;
-          }
-        }
-      }
+      if (item.elapsed >= item.delay) due.push(item);
+      else waiting.push(item);
+    }
+    if (!due.length) return;
+    pending.length = 0;
+    for (let i = 0; i < waiting.length; i++) pending.push(waiting[i]);
+    for (let i = 0; i < due.length; i++) {
+      this._activateSpawnedGroup(due[i].targetGroup, colorManager);
     }
   }
 
@@ -8636,11 +8643,14 @@ window.LevelObject = class LevelObject {
     const targetGroup = parseInt(trig.targetGroup ?? 0, 10);
     if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
 
-    this._activeMoveTweens = this._activeMoveTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
-    this._activeRotateTweens = this._activeRotateTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
-    this._activeScaleTweens = this._activeScaleTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
-    this._activeFollowPlayerYTweens = this._activeFollowPlayerYTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
-    this._activeFollowTweens = this._activeFollowTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
+    this._stoppedTriggerGroups ||= new Set();
+    this._stoppedTriggerGroups.add(targetGroup);
+    const isStoppedTween = anim => anim?.trig && (anim.trig.targetGroup === targetGroup || this._triggerHasGroup(anim.trig, targetGroup));
+    this._activeMoveTweens = this._activeMoveTweens.filter(anim => !isStoppedTween(anim));
+    this._activeRotateTweens = this._activeRotateTweens.filter(anim => !isStoppedTween(anim));
+    this._activeScaleTweens = this._activeScaleTweens.filter(anim => !isStoppedTween(anim));
+    this._activeFollowPlayerYTweens = this._activeFollowPlayerYTweens.filter(anim => !isStoppedTween(anim));
+    this._activeFollowTweens = this._activeFollowTweens.filter(anim => !isStoppedTween(anim));
   }
 
   checkStopTriggers(playerX) {
@@ -8673,6 +8683,7 @@ window.LevelObject = class LevelObject {
   resetStopTriggers() {
     this._stopTriggerIdx = 0;
     this._touchStopTriggerActivated = new Set();
+    this._stoppedTriggerGroups = new Set();
   }
 
   _startFollowPlayerYTween(trig) {
