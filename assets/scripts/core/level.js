@@ -935,6 +935,7 @@ window.LevelObject = class LevelObject {
     this._stopTriggerIdx = 0;
     this._touchStopTriggerActivated = new Set();
     this._stoppedTriggerGroups = new Set();
+    this._stoppedGroupScopes = new Map();
     this._followPlayerYTriggers = [];
     this._followPlayerYTriggerIdx = 0;
     this._activeFollowPlayerYTweens = [];
@@ -7815,7 +7816,8 @@ window.LevelObject = class LevelObject {
     this._activeSpawnDelays.push({
       targetGroup,
       delay: randomizedDelay,
-      elapsed: 0
+      elapsed: 0,
+      sourceGroups: Array.isArray(trig.groups) ? trig.groups.slice() : []
     });
   }
 
@@ -7828,9 +7830,36 @@ window.LevelObject = class LevelObject {
     }
   }
 
+  _getStoppedGroupScope(targetGroup) {
+    const scope = new Set([targetGroup]);
+    for (const key of Object.keys(this)) {
+      if (!key.endsWith("Triggers")) continue;
+      const list = this[key];
+      if (!Array.isArray(list)) continue;
+      for (const trig of list) {
+        if (!trig || !this._triggerHasGroup(trig, targetGroup)) continue;
+        for (const gid of trig.groups || []) scope.add(gid);
+      }
+    }
+    return scope;
+  }
+
+  _resumeStoppedGroupOnSpawn(groupId) {
+    const stopped = this._stoppedTriggerGroups;
+    if (!stopped || !stopped.size) return;
+    const scopes = this._stoppedGroupScopes;
+    for (const stoppedGroup of Array.from(stopped)) {
+      const scope = scopes?.get(stoppedGroup);
+      if (stoppedGroup !== groupId && !(scope && scope.has(groupId))) continue;
+      stopped.delete(stoppedGroup);
+      scopes?.delete(stoppedGroup);
+    }
+  }
+
   _activateSpawnedGroup(groupId, colorManager) {
     const targetGroup = parseInt(groupId ?? 0, 10);
     if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
+    this._resumeStoppedGroupOnSpawn(targetGroup);
     this._startWaitingAnimations(targetGroup);
 
     const spawnMatches = (list) => (Array.isArray(list) ? list : [])
@@ -8644,7 +8673,12 @@ window.LevelObject = class LevelObject {
     if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
 
     this._stoppedTriggerGroups ||= new Set();
+    this._stoppedGroupScopes ||= new Map();
     this._stoppedTriggerGroups.add(targetGroup);
+    this._stoppedGroupScopes.set(targetGroup, this._getStoppedGroupScope(targetGroup));
+    if (Array.isArray(this._activeSpawnDelays) && this._activeSpawnDelays.length) {
+      this._activeSpawnDelays = this._activeSpawnDelays.filter(item => !Array.isArray(item?.sourceGroups) || !item.sourceGroups.includes(targetGroup));
+    }
     const isStoppedTween = anim => anim?.trig && (anim.trig.targetGroup === targetGroup || this._triggerHasGroup(anim.trig, targetGroup));
     this._activeMoveTweens = this._activeMoveTweens.filter(anim => !isStoppedTween(anim));
     this._activeRotateTweens = this._activeRotateTweens.filter(anim => !isStoppedTween(anim));
@@ -8688,6 +8722,7 @@ window.LevelObject = class LevelObject {
     this._stopTriggerIdx = 0;
     this._touchStopTriggerActivated = new Set();
     this._stoppedTriggerGroups = new Set();
+    this._stoppedGroupScopes = new Map();
   }
 
   _startFollowPlayerYTween(trig) {

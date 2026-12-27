@@ -75,6 +75,28 @@ function buildSyntheticRaw(realRaw) {
   return `${kept.filter(Boolean).join(";")};${triggers.join(";")};`;
 }
 
+function buildStopRespawnRaw(realRaw, mode) {
+  const base = mode === "editor" ? stripStartPositions(realRaw) : realRaw;
+  const kept = base.split(";").filter(Boolean);
+  const y = 1100;
+  const triggers = [
+    // Self-spawn loop in group 9300: Spawn and Move triggers in group 9300.
+    triggerString(1268, 18000, y, { 57: 9300, 51: 9300, 62: 1, 63: 0.1 }),
+    triggerString(901, 18000, y + 60, { 57: 9300, 51: 387, 62: 1, 10: 1, 28: 1, 29: 0 }),
+    triggerString(1268, 18000, y + 120, { 51: 9300 }),
+    triggerString(1616, 18050, y, { 51: 9300 }),
+    triggerString(1268, 18100, y + 120, { 51: 9300 }),
+    triggerString(1616, 18150, y, { 51: 9300 }),
+    // Loop in group 9301 with stop group 9302 carried on its triggers.
+    triggerString(1268, 18200, y, { 57: "9301.9302", 51: 9301, 62: 1, 63: 0.1 }),
+    triggerString(901, 18200, y + 60, { 57: "9301.9302", 51: 387, 62: 1, 10: 1, 28: 1, 29: 0 }),
+    triggerString(1268, 18200, y + 120, { 51: 9301 }),
+    triggerString(1616, 18230, y, { 51: 9302 }),
+    triggerString(1268, 18260, y + 120, { 51: 9301 })
+  ];
+  return `${kept.join(";")};${triggers.join(";")};`;
+}
+
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -691,6 +713,115 @@ async function runRealStopChecks(page, mode, shotsDir) {
 
   if (shotsDir) {
     await page.screenshot({ path: path.join(shotsDir, `realstops_${mode}.png`) });
+  }
+}
+
+async function runStopRespawnChecks(page, mode, shotsDir) {
+  const respawn = encodeLevelRaw(buildStopRespawnRaw(decodeLevelFile(), mode));
+  await launchLevel(page, respawn, mode);
+
+  await page.evaluate(() => {
+    const gs = window._gameScene;
+    const lv = gs._level;
+    const counts = { 9300: 0, 9301: 0 };
+    const origAct = lv._activateSpawnedGroup.bind(lv);
+    lv._activateSpawnedGroup = function (groupId, colorManager) {
+      const g = Number(groupId);
+      if (g === 9300 || g === 9301) counts[g]++;
+      return origAct(groupId, colorManager);
+    };
+    window.__stopRespawnSample = () => ({
+      act9300: counts[9300],
+      act9301: counts[9301],
+      stopped9300: (lv._stoppedTriggerGroups || new Set()).has(9300),
+      stopped9302: (lv._stoppedTriggerGroups || new Set()).has(9302),
+      pending9300: (lv._activeSpawnDelays || []).filter(p => p.targetGroup === 9300).length,
+      pending9301: (lv._activeSpawnDelays || []).filter(p => p.targetGroup === 9301).length,
+      move9300: (lv._activeMoveTweens || []).filter(t => t?.trig && (t.trig.groups || []).includes(9300)).length,
+      move9301: (lv._activeMoveTweens || []).filter(t => t?.trig && (t.trig.groups || []).includes(9301)).length
+    });
+    window.__stopRespawnHold = (x, ms) => new Promise(resolve => {
+      const samples = [];
+      const pin = () => {
+        gs._playerWorldX = x;
+        const st = gs._state;
+        if (st) {
+          st.y = 600;
+          st.lastY = 600;
+          st.yVelocity = 0;
+        }
+      };
+      pin();
+      const pinTimer = setInterval(pin, 16);
+      const sampleTimer = setInterval(() => samples.push(window.__stopRespawnSample()), 100);
+      setTimeout(() => {
+        clearInterval(pinTimer);
+        clearInterval(sampleTimer);
+        pin();
+        samples.push(window.__stopRespawnSample());
+        resolve(samples);
+      }, ms);
+    });
+  });
+  const hold = (x, ms) => page.evaluate(({ x, ms }) => window.__stopRespawnHold(x, ms), { x, ms });
+  const p = {};
+  let error = null;
+  try {
+    p.run1 = await hold(36010, 800);
+    p.stop1 = await hold(36110, 800);
+    p.restart1 = await hold(36210, 800);
+    p.stop2 = await hold(36320, 800);
+    p.run2 = await hold(36420, 800);
+    p.stop3 = await hold(36480, 800);
+    p.restart2 = await hold(36560, 800);
+  } catch (err) {
+    error = String(err && err.stack || err);
+  }
+  const last = list => (Array.isArray(list) && list.length ? list[list.length - 1] : {});
+  const frozenTail = list => Array.isArray(list) && list.length >= 4 && list.slice(-3).every(s => s.act9300 === list[list.length - 1].act9300);
+  const frozenTail9301 = list => Array.isArray(list) && list.length >= 4 && list.slice(-3).every(s => s.act9301 === list[list.length - 1].act9301);
+
+  const run1End = last(p.run1);
+  const stop1End = last(p.stop1);
+  const run1Ok = run1End.act9300 >= (p.run1?.[0]?.act9300 || 0) + 3 && run1End.move9300 > 0 && !run1End.stopped9300;
+  const stop1Ok = stop1End.stopped9300 === true && stop1End.pending9300 === 0 && stop1End.move9300 === 0 &&
+    stop1End.act9300 <= run1End.act9300 + 2 && frozenTail(p.stop1);
+  check(`[${mode}] synthetic Stop 1616 stops a spawn loop and clears its pending spawn`,
+    !error && run1Ok && stop1Ok,
+    JSON.stringify({ error, run1Ok, stop1Ok, run1: { first: p.run1?.[0], last: run1End }, stop1: { first: p.stop1?.[0], last: stop1End } }));
+
+  const restart1End = last(p.restart1);
+  const restart1Ok = restart1End.stopped9300 === false && restart1End.act9300 >= stop1End.act9300 + 3 &&
+    restart1End.move9300 > 0 && restart1End.pending9300 <= 1;
+  check(`[${mode}] spawning the stopped loop group again restarts it after Stop`,
+    !error && restart1Ok,
+    JSON.stringify({ restart1Ok, restart1: { first: p.restart1?.[0], last: restart1End } }));
+
+  const stop2End = last(p.stop2);
+  const stop2Ok = stop2End.stopped9300 === true && stop2End.pending9300 === 0 && stop2End.move9300 === 0 &&
+    stop2End.act9300 <= restart1End.act9300 + 2 && frozenTail(p.stop2);
+  check(`[${mode}] the restarted spawn loop can be stopped again`,
+    !error && stop2Ok,
+    JSON.stringify({ stop2Ok, stop2: { first: p.stop2?.[0], last: stop2End } }));
+
+  const run2End = last(p.run2);
+  const run2Ok = run2End.act9301 >= (p.run2?.[0]?.act9301 || 0) + 3 && run2End.move9301 > 0 && !run2End.stopped9302;
+  const stop3End = last(p.stop3);
+  const stop3Ok = stop3End.stopped9302 === true && stop3End.pending9301 === 0 && stop3End.move9301 === 0 &&
+    stop3End.act9301 <= run2End.act9301 + 2 && frozenTail9301(p.stop3);
+  check(`[${mode}] synthetic Stop 1616 stops a loop when its stop group is on the loop triggers`,
+    !error && run2Ok && stop3Ok,
+    JSON.stringify({ error, run2Ok, stop3Ok, run2: { first: p.run2?.[0], last: run2End }, stop3: { first: p.stop3?.[0], last: stop3End } }));
+
+  const restart2End = last(p.restart2);
+  const restart2Ok = restart2End.stopped9302 === false && restart2End.act9301 >= stop3End.act9301 + 3 &&
+    restart2End.move9301 > 0 && restart2End.pending9301 <= 1;
+  check(`[${mode}] spawning a loop member group clears the carried stop and restarts the loop`,
+    !error && restart2Ok,
+    JSON.stringify({ restart2Ok, restart2: { first: p.restart2?.[0], last: restart2End } }));
+
+  if (shotsDir) {
+    await page.screenshot({ path: path.join(shotsDir, `stoprespawn_${mode}.png`) });
   }
 }
 
@@ -2677,6 +2808,7 @@ async function main() {
       await runRealChecks(page, mode, shotsDir);
       await runSpawnLoopChecks(page, mode, shotsDir);
       await runRealStopChecks(page, mode, shotsDir);
+      await runStopRespawnChecks(page, mode, shotsDir);
       await runSyntheticChecks(page, mode, shotsDir);
       await runKeyframeChecks(page, mode, shotsDir);
       await runKeyframeGameplayChecks(page, mode, shotsDir);
